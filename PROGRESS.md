@@ -1,0 +1,293 @@
+# PROGRESS — MEDIAN ERP Remake
+
+> Status terakhir: 2026-11-08 (Tahap 1 + PostgreSQL 17 + laporan Odoo + export PDF/Excel +
+> UI polish: responsive sidebar, select/datepicker/search-select, list pagination).
+> Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
+
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-08 sesi 6
+
+**DB sudah PostgreSQL 17.0** (bukan MariaDB lagi): container `median-db` postgres:17.0
+:5433, schema dari `db/pg/schema.sql` (converter `db/pg/convert_schema.py`, SP/functions
+tidak diporting). BE murni SQLAlchemy async + asyncpg — `core/sp.py` & `/api/sp/*` gone.
+Seed: bootstrap otomatis saat BE start (`core/seed.py`: admin, kantor, periode, **COA
+default 23 akun**) + demo acak `docker compose exec -T be python -m app.scripts.seed_demo`.
+`db/seed_from_old_backup.sh` deprecated (era MariaDB, arsip saja).
+
+**Laporan keuangan ala Odoo jadi**: BE `GET /api/balance-sheet` & `GET /api/profit-loss`
+(reports.py, dihitung kumulatif dari `master_transaksi` × tree COA, plug "Laba Tahun
+Berjalan" penyeimbang neraca); FE `/reports/balance-sheet` & `/reports/profit-loss`
+(kertas ala report Odoo, grup COA collapsible, kolom saldo awal/periode sebelumnya,
+tombol Cetak). Terverifikasi API: neraca `balanced=true`, net P&L -8.331.099 == plug
+neraca; `tsc` bersih; fe image di-rebuild, dua route 200.
+
+Stack hidup: `docker compose up -d --build` — fe :3000, be :8000, db :5433 healthy.
+Token smoke: `/tmp/pgtok` (admin/admin123). Reload schema dari nol:
+`docker compose down -v && docker compose up -d` lalu seed_demo.
+
+**UI POLISH + EXPORT (sesi 5, 2026-11-08)** — 4 track paralel, semua terverifikasi API/build:
+- **Responsive**: sidebar jadi drawer (hamburger top-bar lg:hidden, backdrop fade, slide
+  300ms, close via Esc/backdrop/route-change) + desktop icon-rail collapse (w-60↔w-14) +
+  accordion grup menu (grid-rows 0fr/1fr) + persist `localStorage("median_sidebar")` +
+  `prefers-reduced-motion` dihormati.
+- **Select modern** (`ui.tsx`): listbox custom (button+panel animasi fade/scale, keyboard
+  nav, check icon, optgroup, z-[70] aman atas Dialog) — API identik, 5 call site nggak diubah.
+- **Print → file**: tombol Cetak/window.print DIHAPUS; ReportSheet sekarang tombol PDF &
+  Excel → `apiBlob()` download blob. BE: `/api/balance-sheet/export` &
+  `/api/profit-loss/export?format=pdf|xlsx|excel` (builder diextract dari endpoint JSON;
+  renderer di `be/app/reports_export.py`; deps baru openpyxl+reportlab di requirements).
+- **List di-optimasi**: semua list endpoint select slim (`DocSpec.list_cols` eksplisit
+  per entity + `_auto_list_cols` fallback; masters/setup tuple; bank-accounts &
+  item-categories/working-areas/employees masih full-select krn nonkonsumen FE),
+  pagination server (`page`/`page_size≤200`/`total` di envelope), q1 = ILIKE id OR
+  `search_cols` (po_number dll). Endpoint BARU `GET {path}/{id}` (row penuh + dekor) utk
+  prefill edit DocPage. FE: footer "Halaman X dari Y (N data)" + Prev/Next + page-size
+  Select (10/25/50/100) di EntityCrudPage & DocPage; DocPage dpt search box; option
+  dropdown kirim page_size=200. EXPLAIN: Index Scan + Limit.
+- Data demo: row setup (warehouse/tax/terms/unit/dept) di-otorisasi via SQL supaya
+  dropdown AllAktif terisi (seed sekarang sudah ngset 1; DB hasil seed versi lama).
+
+**UI POLISH #2 (sesi 6, 2026-11-08)** — feedback user dari screenshot:
+- **DatePicker** (`ui.tsx`, zero-dep): trigger ala Input + Calendar icon, display id-ID
+  ("8 Nov 2026"), popover kalender animasi (z-[70], Esc stopPropagation biar Dialog nggak
+  ikut tutup), nav bulan + <<>>tahun, ring hari ini, min/max, "Kosongkan". Dipakai di
+  SEMUA field date (FormRenderer crud/doc + filter transactions & 2 laporan).
+- **SearchSelect** (`search_select.tsx`): dropdown master-data jadi async — buka = fetch
+  5 baris (`page_size=5`, `field2=AllAktif`), input cari + **debounce 300ms** → `q1`
+  server-side (ILIKE id/nama — verified semua endpoint master/setup), response
+  out-of-order dibuang (seq counter), prefill label via resolve `q1=value` (cache
+  value→label). ~70 def `optionsFrom` di semua halaman otomatis kena (funnel FormRenderer);
+  `useOptions` nggak lagi preload 200 baris; list kecil statis (refs, page-size,
+  perbandingan, role) tetap Select.
+- **Sidebar rail bug**: penyebab = `lg:hidden` di wrapper item accordion → seluruh item
+  grup ilang di mode rail (cuma Dashboard+Logout sisa). Fix: wrapper selalu grid,
+  `groupOpen` force 1fr saat collapsed; spacing lg + scroll oke; accordion restored
+  pas expand. JANGAN pasang `lg:hidden` di wrapper itu (ada komentar warning di kode).
+- fe image rebuilt; smoke: top5/q1=beras/gl kas/resolve-by-value semua pass, 5 route 200.
+
+Sisa kerja = **polish Tahap 2**, bukan blocker:
+1. Klik-uji manual FE di browser (laporan + semua perubahan sesi 5/6: drawer/rail, DatePicker,
+   SearchSelect, pagination — baru diuji API/curl+build).
+2. Tombol "Batal Otorisasi" sebelum delete di DocPage (§5).
+3. UI other-fees — endpoint BE sudah ada (`/sales|purchase/orders/{id}/other-fees`,
+   keys GlAccount/GlAccountName/Price), DocPage belum expose UI-nya.
+4. Halaman **Item Order** (menu legacy ada; BE `/inventory/orders` lengkap; FE belum).
+5. Dropdown currency/negara/dati2 masih free-text; select GL `NormalBalance`
+   menyimpan D/C tapi sumber options ref 00006 (1/2) → prefill kosong (§5).
+6. Modul posting GL otomatis (isi `master_transaksi` dari dokumen) — out of scope Tahap 1;
+   jurnal manual via seed_demo (form jurnal umum belum ada).
+7. Laba Tahun Berjalan belum pernah ditutup ke 3102 (modul closing belum ada) —
+   plug Odoo-style sudah menutupi di neraca.
+
+## 1. Infrastruktur & Docker
+
+- [x] `docker-compose.yml` (db + be + fe) — FastAPI :8000, Next.js :3000
+- [x] **2026-11-08: migrasi DB → PostgreSQL 17.0** (permintaan user): service `db`
+  = `postgres:17.0` :5433 (user/pw/db sama: median_app). Skema = `db/pg/schema.sql`
+  hasil `db/pg/convert_schema.py` (dump MariaDB → PG DDL: 163 tabel + 5 views,
+  identifier quoted case-preserved, FK via ALTER di akhir; **566 SP + 21 function
+  sengaja tidak diporting** — logika sudah di Python). initdb hanya jalan saat volume
+  kosong → reload skema: `docker compose down -v && docker compose up -d`
+- [x] Dump MariaDB `../Database/median-20261102.sql` auto-import (era pra-PG;
+  kini jadi INPUT converter, tidak di-mount lagi ke container)
+- [~] `db/seed_from_old_backup.sh` — **DEPRECATED 2026-11-08** (pakai client mariadb,
+  mati terhadap container PG); arsip saja, diganti bootstrap + seed_demo (§4 baru)
+- [x] Auto-buka periode akuntansi di seed (`system_date` EOM/EOD/EOY → bulan berjalan)
+- [x] BE container dev-mode (`--reload` + volume mount), FE dev-mode (`npm run dev`)
+- [x] FE `Dockerfile` multi-stage (standalone) + `.gitignore` + `README.md`
+- [x] `docker compose up -d --build` full stack 3-service terverifikasi 2026-11-07
+      (fe image standalone build bersih; :3000 /login+/sales/orders 200, :8000 health ok, db healthy)
+
+## 2. Backend (FastAPI) — `be/`
+
+### Core
+- [x] SP-caller generik (`core/sp.py`): refleksi parameter via `information_schema`,
+  map payload JSON → IN params (case-insensitive), collect semua result set + OUT vars
+  (`ok/proses/message/id_register/rows`)
+- [x] Fix kolasi MariaDB 11.4: `SET NAMES utf8mb4 COLLATE utf8mb4_uca1400_ai_ci` per koneksi
+- [x] JWT auth (`core/security.py`) + tabel `remake_users` (bcrypt) auto-create + seed admin/admin123
+- [x] `core/crud.py` — factory `register_crud`: GET list (display SP), POST create, PUT update,
+  DELETE, POST authorize, GET/POST/DELETE details — IDKantor/IDCabang/user di-inject dari token
+- [x] Router `auth` (login/me/users) + `system` (passthrough `POST /api/sp/{proc}` — akses semua 566 SP)
+- [x] **ORM refactor (permintaan user, 2026-11-06)**: SQLAlchemy 2.0 async — `core/models.py`,
+  `core/db.py` (engine+session dgn collation event), `core/metadata.py` (refleksi on-demand),
+  `core/service.py` (counter ref_sys, dup-guard, audit stamp, soft delete, gerbang periode EOM,
+  authorize — logika SP diporting ke Python, TANPA CALL SP), auth/setup/reports/masters dirombak ORM.
+  Teruji penuh 2026-11-06. Catatan: Alembic TIDAK dipakai — schema DB bukan milik app ini
+  (di-load dari skema legacy), satu-satunya tabel milik app (`remake_users`) dibuat
+  idempoten saat startup.
+- [x] **2026-11-08: jalur SP passthrough DIMATIKAN** — `core/sp.py`, router `system`
+  (`POST /api/sp/{proc}`), pool aiomysql, dan fix kolasi MariaDB semuanya dihapus;
+  modul dokumen kini via `core/doc_crud.py` (factory REST di atas service layer).
+  Koneksi sekarang asyncpg/PostgreSQL 17.
+- [x] `.env` contoh (`be/.env.example` — semua field pydantic `Settings`)
+- [x] **2026-11-08 sesi 5: list di-optimasi di `doc_crud.py` + `service.list_rows` +
+  masters/setup routes** — semua list endpoint pakai envelope `{rows, total, page,
+  page_size}` (page_size≤200, total via COUNT), proyeksi slim kolom (`DocSpec.list_cols`
+  eksplisit per entity, `_auto_list_cols` sbg fallback, `search_cols`; masters tuple per
+  entity — blob `image_data` item & kolom audit/geo keluar dari list; bank-accounts +
+  item-categories/working-areas/employees tetap full-select krn tak ada konsumen FE),
+  q1 = ILIKE id OR search_cols (po_number/po_and_invoice_number). Endpoint baru
+  `GET {path}/{id}` (row penuh + dekor) utk prefill edit DocPage. EXPLAIN: Index Scan + Limit.
+- [x] **2026-11-08 sesi 5: `reports_export.py`** — renderer PDF (reportlab platypus: header
+  PT, tabel seksi ber-indent level COA, LINEBEFORE total, kotak total, footer halaman) &
+  XLSX (openpyxl: indent per level, number_format `#,##0.00`, kolom Saldo Awal).
+  Deps `openpyxl==3.1.5` + `reportlab==4.2.5` masuk `requirements.txt` (image be di-rebuild).
+
+### Module routers
+- [x] `masters.py` — /items, /customers, /vendors, /bank-accounts (smoke-tested penuh: GET/POST/PUT/authorize/DELETE)
+- [x] `setup.py` — /setup/branches, warehouses, departments, gl-accounts, taxes, item-units,
+  item-categories, working-areas, terms, employees + `GET /setup/refs?code=` (dropdown)
+- [x] `purchase.py` — quotations, orders (+other-fees), receive-items, returns,
+  invoices (mirror `transaction_invoice_*`, TransactionType=2) — lifecycle penuh teruji
+- [x] `inventory.py` — transfers, adjustments, orders + stock endpoints
+- [x] `reports.py` — `GET /dashboard` (counts, unapproved per dokumen, nilai stok) +
+  `GET /transactions` (view_all_transaksi, filter tanggal/tipe)
+- [x] **2026-11-08: laporan keuangan ala Odoo di `reports.py`** —
+  `GET /balance-sheet?as_of=&compare=year|none` & `GET /profit-loss?from=&to=&compare=previous|none`.
+  Sumber tunggal = jurnal `master_transaksi` (status=1) dihitung kumulatif × tree COA
+  (`setup_gl_master`: account_class + account_no_parent) — TIDAK pakai gl_saldo/saldoharian
+  (tabel recompute warisan SP, sudah mati). Sign baris ikut KELAS akun (contra spt
+  Akumulasi Penyusutan tampil negatif), grup COA di-rollup & baris nol di-prune, kolom
+  pembanding = saldo 31 Des thn sebelumnya (neraca) / periode sebesar rentang sebelumnya (P&L),
+  dan plug "Laba Tahun Berjalan (belum ditutup)" di MODAL (ala Unallocated Earnings Odoo).
+  Terverifikasi API: `balanced=true`; net P&L == plug neraca (-8.331.099)
+- [x] **2026-11-08 sesi 5: export file** — `GET /balance-sheet/export` &
+  `GET /profit-loss/export?format=pdf|xlsx|excel` (builder `build_balance_sheet`/
+  `build_profit_loss` diextract dr endpoint JSON — bentuk respons JSON tak berubah;
+  format invalid → 422; Content-Disposition filename per periode). Terverifikasi:
+  `file(1)` PDF/zip valid utk 2 laporan 2 format; FE download via `apiBlob` di `lib/api.ts`
+- [x] `sales.py` — **teruji penuh 2026-11-06** (quotations, orders +other-fees, delivery-orders,
+  invoices(type=1), returns + details). Chain terverifikasi: Q00004→SO00004→DO00003→INV00006→RET00003
+  (semua otorisasi, tertinggal sbg demo chain di DB). Catatan: `other_fees` key = GlAccount/
+  GlAccountName/Price; GET list orders/DO/returns kini punya default field1/field2 (`_list_route`).
+- [ ] `closing`/fixed-assets/reports-detail — sengaja di luar scope tahap 1 (pilih core modules)
+
+## 3. Frontend (Next.js) — `fe/`
+
+### Core (scaffold)
+- [x] Tailwind v4 + layout, `lib/api.ts` (fetch + JWT + error), guard auth di `app/(app)/layout.tsx`
+- [x] Halaman login (token localStorage, auto-redirect 401)
+- [x] `components/ui.tsx` (Button/Input/Select/Dialog/Badge/Table helpers)
+- [x] `components/crud.tsx` — `EntityCrudPage` generik (list+search+dialog form+otorisasi+hapus,
+  mapping key PascalCase↔snake_case, dropdown refs/optionsFrom)
+- [x] `components/doc.tsx` — `DocPage` (list dokumen, buat header, panel detail:
+  edit header, add-row line editor, kosongkan detail, otorisasi, hapus)
+- [x] Sidebar navigasi (menu mengikuti struktur app lama)
+- [x] Dashboard page (render defensif dari /api/dashboard), halaman Items (referensi)
+- [x] Type-check `tsc --noEmit` bersih di scaffold
+- [x] **2026-11-08 sesi 5: sidebar responsive** (`layout.tsx` + `sidebar.tsx`) — drawer
+  mobile (hamburger top-bar lg:hidden, backdrop fade, slide 300ms, close Esc/backdrop/
+  route-change) + desktop icon-rail collapse (w-60↔w-14) + accordion grup (grid-rows
+  0fr/1fr) + persist `localStorage("median_sidebar")` + `prefers-reduced-motion`.
+  ⚠ QUIRK FE: JANGAN pernah pasang `lg:hidden` di wrapper item accordion — bikin semua
+  item grup ilang di mode rail (bug sesi 5, diperbaiki sesi 6; ada komentar warning di kode).
+- [x] **2026-11-08 sesi 5: `Select` di `ui.tsx` jadi listbox custom** (API kompatibel —
+  5 call site lama ikut tanpa perubahan): button + panel animasi fade/scale, keyboard nav,
+  check icon, optgroup, z-[70] aman atas Dialog.
+- [x] **2026-11-08 sesi 6: `DatePicker` di `ui.tsx`** (zero-dep) — trigger ala Input +
+  Calendar icon, display id-ID "8 Nov 2026", popover kalender animasi (nav bulan + <<>>
+  tahun, ring hari ini, min/max, "Kosongkan", Esc stopPropagation biar Dialog nggak ikut
+  nutup); nilai & onChange ISO `yyyy-mm-dd` (drop-in `<Input type="date">`). Dipakai di
+  SEMUA field date: FormRenderer (master+dokumen) & filter transactions/laporan.
+- [x] **2026-11-08 sesi 6: `search_select.tsx` (`SearchSelect`)** — dropdown master-data
+  async sesuai request user: buka = fetch 5 baris (`page_size=5`, `field2=AllAktif`),
+  input cari + **debounce 300ms** → `q1` server-side (ILIKE id/nama, semua endpoint
+  master/setup support), out-of-order dibuang (seq counter), prefill label via resolve
+  `q1=value` (cache). Wired via funnel `FormRenderer`: ~70 def `optionsFrom` di semua
+  halaman otomatis lazy; `useOptions` tak lagi preload 200 baris; list statis kecil
+  (refs, page-size, perbandingan, role) tetap `Select`.
+- [x] **2026-11-08 sesi 5: pagination+search di `crud.tsx`/`doc.tsx`** — footer
+  `ListPagination` ("Halaman X dari Y (N data)" + Prev/Next + page-size 10/25/50/100),
+  search box DocPage, opsi dropdown kirim page_size=200 (sesi 6: optionsFrom jadi
+  SearchSelect, preload ilang).
+
+### Pages
+- [x] /items, /customers, /vendors (agent FE-1, config + curl-verified)
+- [x] /setup/branches, warehouses, departments, gl-accounts, taxes + /setup/users (custom)
+- [x] /sales/* (5), /purchase/* (5), /inventory/* (2), /transactions — **terverifikasi 2026-11-06/07**
+      (agent: tiap halaman live-tested GET list + POST throwaway + details + soft-delete; semua 13
+      throwaway dibersihkan, demo chain tak tersentuh). Fix prefill `dataKey` utk SubTotal/
+      POInvoiceNumber/warehouse from-to; label dropdown dept → `nama_department`; purchase/invoices
+      `TaxDocument` (bukan TaxDocumentNo) + header IDReferenceForm/ReferenceFormType ditambahkan.
+- [x] Fix prefill GL edit: `dataKey account_no` + field read-only `RegNumber` (SP update keyed reg_no)
+- [x] `/transactions` page cocok 100% dgn reports.py anyar (param from/to/type, kolom view)
+- [x] **2026-11-08: `/reports/balance-sheet` & `/reports/profit-loss`** (ala report Odoo) —
+  `components/report.tsx` (ReportSheet kertas putih + header PT,
+  AccountTable grup COA collapsible + indent level + angka mono rata kanan, SummaryLine
+  bergaris, FilterBar tanggal+compare). Badge "Neraca seimbang/tidak" dari totals.balanced.
+  Sidebar sudah punya menu Laporan. `tsc` bersih; fe image rebuild; dua route HTTP 200.
+  Update sesi 5: tombol Cetak/`window.print()` DIHAPUS → ReportSheet dpt prop
+  `exportPath/exportQuery/fileNameBase` + tombol **PDF & Excel** (download blob dr BE);
+  filter tanggal halaman2 ini pakai DatePicker (sesi 6).
+  [ ] klik-uji manual di browser (render visual belum dilihat langsung)
+- [ ] Dropdown currency/negara/dati2 (ref_valuta/ref_negara/ref_dati2) — masih free-text
+
+## 4. Data seed (dev DB) — rombak total 2026-11-08 mengikuti arah "prod kosongan"
+
+DB dev lama (era MariaDB + seed backup 2023 + data uji SP) sudah DIBUANG bersama volume
+lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API:
+
+- [x] **Bootstrap otomatis saat BE start** (`core/seed.py`, idempoten): remake_users +
+  admin/admin123, baris setup_kantor, jendela `system_date` EOM/EOD/EOY bulan berjalan,
+  **COA default 23 akun** (`DEFAULT_COA` setup_gl_master — hanya bila kantor kosong total;
+  import COA sendiri tidak pernah kesenggol), label ref_umum_detil 00001/00002/00024
+- [x] **Demo acak opsional**: `docker compose exec -T be python -m app.scripts.seed_demo`
+  (random seed=7, repeatable): setup units/dept/wh/tax/terms, 2 customer + 2 vendor + items,
+  8 rantai Q→SO→DO→INV + return + 1 rantai purchase (±35 dokumen otorisasi), transfer/
+  adjustment, saldo awal item, 37 jurnal GL → Neraca balance & P&L terisi
+- [~] Verifikasi live DB PG saat ini: 2 customer/2 vendor/5 item/37 jurnal; neraca
+  `balanced=true` — tapi klik-uji visual laporan di browser belum
+- [ ] Dropdown ref_valuta/negara/dati2 belum disemai (masih free-text di FE; lihat §3)
+
+## 5. Known quirks legacy (terdokumentasi, TIDAK diubah di SP kecuali dicentang)
+
+- [x] Gerbang periode: `*_update/_otorisasi/_delete` cuma valid dalam jendela `system_date` EOM
+  → seed otomatis buka periode bulan berjalan
+- [x] `item_update` legacy rusak (referensi kolom tak ada) → workaround `UpdateImage:1` di BE;
+  [ ] opsi: perbaiki body SP-nya di dev DB
+- [x] `setup_terms_delete` tidak ada di DB → endpoint DELETE terms tidak diekspos
+- [x] `bank_account_otorisasi` cacat utk nomor rekening alphanumeric (legacy bug, didokumentasikan)
+- [x] `bank_account_update` & `setup_gl_master_update` di-key oleh `RegNo`/`RegNumber`
+- [x] `*_details_create` tanpa OUT param → `ok:false` padahal sukses (HTTP 200) — FE tidak boleh
+  bergantung pada flag itu utk detail
+- [x] `setup_kantor_create` tanpa param IDCabang; update/delete/otorisasi keyed IDCabang
+  (routed via thin routes, token ctx di-override)
+- [x] `PaymentType` pendek: "CREDIT" gagal, "CASH" aman
+- [x] `transaction_invoice_update` SENGAJA mereset `status_otorisasi`→0 (terbukti: authorize→PUT→jadi 0;
+      FE harus minta otorisasi ulang habis edit invoice)
+- [x] Urutan hapus dokumen sales = child-first: return/invoice → DO → SO → quotation
+      (SP `sales_order_delete` menolak 400 selama masih direferensikan DO aktif)
+- [x] SO yang direferensi DO diubah legacy ke `status_aktif=4` (debug SP `sp do_update_status_aktif_so`)
+- [x] Display SP dokumen sales TIDAK mengembalikan baris kalau FieldName1/2 kosong — route BE sudah
+      memberi default field combo (IDSalesOrder/All dsb.)
+- [x] `transaksi_general_entries_create` (dan kemungkinan `transaksi_*` lain) CACAT: SP mereferensi
+      tabel `Setup_Transaksi` yang tidak ada di dump → gagal total. Jurnal GL demo dibuat INSERT manual
+      ke `master_transaksi` (kolom `no_package`/`no_package_reverse` NOT NULL tanpa default).
+      Modul posting GL (mengisi master_transaksi otomatis dari dokumen) DI LUAR scope Tahap 1.
+- [x] `view_all_transaksi` = union master_transaksi+history_gl × debit/credit → 1 jurnal muncul 2 baris
+      dgn `nominal_transaksi` ±; kosong selama belum ada jurnal (bukan bug tampilan)
+- [x] Fix sesi 2: `reports.py` `/transactions` pakai `.rows()` (tak ada di SQLAlchemy) → `fetchall()`
+- [x] Nilai stok dashboard = SUM `item_opening_balance.total` (baris terbaru per item+gudang);
+      `item.current_qty` & `item_saldo` TIDAK dipakai — keduanya cuma terisi oleh modul posting GL
+- [ ] Dokumen terotorisasi → harus un-authorize dulu sebelum delete (UX: tambah tombol "Batal Otorisasi")
+- [x] SP `*_update/_delete` mensyaratkan `status_aktif==1`; dokumen dibuat tanpa param
+      `StatusAktif` (SP insert NULL/4) menolak modifikasi — FE selalu kirim StatusAktif, 
+      hanya curl/SP passthrough yang bisa kena
+- [x] Halaman GL: select `NormalBalance` pakai ref 00006 (1/2) tapi kolom menyimpan "D"/"C"
+      → prefill select kosong (nilai tetap selamat saat save). Fix kandidat: simpan nilai D/C apa adanya
+
+## 6. Integrasi & uji akhir
+
+- [x] Verifikasi 2 agent terakhir tuntas (BE sales lifecycle 2026-11-06; FE 13 halaman
+  live-verified 2026-11-07 — lihat §2/§3)
+- [x] ORM refactor (§2 Core)
+- [~] E2E end-to-end via **API/curl** lolos (login→Q→SO→DO→INV→otorisasi→/transactions muncul→
+  dashboard berubah) — klik-uji manual di browser BELUM dilakukan
+- [x] `next build` produksi bersih (exit 0, 22 routes) + image fe standalone jalan di :3000
+- [x] Update README (2 jalur backend, endpoint inti, data demo), PROGRESS centang akhir
+- [x] **2026-11-08 sesi 5/6 akhir**: `tsc` bersih + `next build` 29 routes; image `be`
+  (deps reportlab/openpyxl) & `fe` di-rebuild; smoke API pass semua: export PDF/XLSX valid
+  (2 laporan × 2 format, `format=doc`→422), envelope pagination (orders 5/8, page2 beda,
+  q1=00003→1, page_size=500→422), dekorasi row tetap utuh (customer_name, so_total_price
+  DO=grand_total SO, resolve-by-value SearchSelect), dropdown AllAktif terisi setelah
+  row setup di-authorisasi, 5 route FE 200

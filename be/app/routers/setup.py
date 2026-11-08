@@ -1,0 +1,288 @@
+"""Setup / data-reference masters (kantor, warehouse, department, GL, taxes...).
+
+Now service-layer: the legacy setup_*_display/_create/_update/_delete/_otorisasi
+stored procedures are gone (PostgreSQL move — no stored programs). List behavior
+keeps the legacy FieldName combo semantics the FE relies on:
+  field2=AllAktif  -> status_aktif=1 AND status_otorisasi=1
+  field2=All       -> everything with status_data=1
+  field2=StatusOtorisasi -> filter by q2
+q1 LIKE-matches the id column and the name column.
+
+Grid decoration aliases re-created from the legacy display SPs:
+  departments  -> nama_department_parent
+  gl-accounts  -> keterangan_account_class (static class labels),
+                 keterangan_account_flag (ref_umum_detil 00004)
+  taxes        -> account_name_sales_tax / account_name_purchase_tax (COA names)
+
+Legacy quirk kept: /setup/terms has no DELETE (the setup_terms_delete SP never
+existed in this DB); rows are effectively removed by soft-deleting via SQL.
+"""
+from fastapi import APIRouter, Body, Depends, Query
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.db import get_session
+from ..core.metadata import get_table
+from ..core.models import RefUmumDetil
+from ..core.params import map_payload
+from ..core.security import get_current_user
+from ..core.service import (
+    ApiLogicError,
+    commit_or_400,
+    ctx,
+    envelope,
+    insert_row,
+    row_to_json,
+    set_authorized,
+    soft_delete,
+    update_row,
+)
+
+router = APIRouter()
+
+CLASS_LABELS = {
+    "1": "Aset", "2": "Kewajiban", "3": "Modal",
+    "4": "Pendapatan", "5": "Harga Pokok", "6": "Beban",
+}
+
+
+async def _list(
+    path_table: str, id_col: str, name_col: str | None,
+    field2: str, q1: str, q2: str, kantor: str, cabang: str,
+    session: AsyncSession, *, kantor_only: bool = False, order: str | None = None,
+    columns: tuple[str, ...] | None = None, page: int = 1, page_size: int = 25,
+) -> tuple[list[dict], int]:
+    """Slim paginated list: returns (rows, total). `columns` projects the
+    SELECT down to the columns the grid/form read (None = full row)."""
+    tbl = await get_table(path_table)
+    conds = [tbl.c.id_kantor == kantor, tbl.c.status_data == 1]
+    if not kantor_only and "id_cabang" in tbl.c:
+        conds.append(tbl.c.id_cabang == cabang)
+    if field2 == "AllAktif":
+        if "status_aktif" in tbl.c:  # setup_terms/setup_taxes/... lack the column
+            conds.append(tbl.c.status_aktif == 1)
+        conds.append(tbl.c.status_otorisasi == 1)
+    elif field2 == "StatusOtorisasi" and q2 in ("0", "1"):
+        conds.append(tbl.c.status_otorisasi == int(q2))
+    if q1:
+        like = [tbl.c[id_col].ilike(f"%{q1}%")]
+        if name_col:
+            like.append(tbl.c[name_col].ilike(f"%{q1}%"))
+        conds.append(or_(*like))
+    total = await session.scalar(
+        select(func.count()).select_from(tbl).where(*conds)
+    ) or 0
+    sel_cols = [tbl.c[c] for c in columns if c in tbl.c] if columns else []
+    stmt = (select(*sel_cols) if sel_cols else select(tbl)).where(*conds)
+    stmt = stmt.order_by(tbl.c[order or id_col]).limit(int(page_size)).offset((page - 1) * int(page_size))
+    res = await session.execute(stmt)
+    return [row_to_json(dict(r._mapping)) for r in res], int(total)
+
+
+def register_setup(
+    path: str, table: str, id_col: str, *,
+    name_col: str | None = None,
+    required: tuple[str, ...] | None = None,
+    kantor_only: bool = False,
+    allow_delete: bool = True,
+    list_cols: tuple[str, ...] = (),
+):
+    required = required if required is not None else (id_col,)
+    @router.get(path)
+    async def lst(
+        field2: str = Query("AllAktif"),
+        q1: str = Query(""),
+        q2: str = Query(""),
+        q3: str = Query(""),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(25, ge=1, le=200),
+        user: dict = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ):
+        kantor, cabang = ctx(user)
+        rows, total = await _list(table, id_col, name_col, field2, q1, q2, kantor, cabang,
+                                  session, kantor_only=kantor_only,
+                                  columns=list_cols or None, page=page, page_size=page_size)
+        rows = await _decorate(table, rows, kantor, session)
+        return {"rows": rows, "total": total, "page": page, "page_size": page_size,
+                "result_sets": 1}
+
+    @router.post(path)
+    async def create(
+        body: dict = Body(...),
+        user: dict = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ):
+        kantor, cabang = ctx(user)
+        values = await map_payload(body, table, None)
+        ident = str(values.get(id_col, "") or "").strip()
+        if not ident:
+            raise ApiLogicError(f"field '{id_col}' is required")
+        tbl = await get_table(table)
+        dup = await session.scalar(
+            select(func.count()).select_from(tbl).where(
+                tbl.c.id_kantor == kantor, tbl.c[id_col] == ident, tbl.c.status_data == 1
+            )
+        )
+        if dup:
+            raise ApiLogicError("ID already exists.")
+        for f in required:
+            if not str(values.get(f, "") or "").strip():
+                raise ApiLogicError(f"field '{f}' is required")
+        await pre_create(table, values, kantor, session)
+        await insert_row(session, table, values, user)
+        await commit_or_400(session)
+        return envelope(id_register=ident)
+
+    @router.put(path)
+    async def upd(
+        body: dict = Body(...),
+        user: dict = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ):
+        values = await map_payload(body, table, None)
+        ident = str(values.get(id_col, "") or "").strip()
+        if not ident:
+            raise ApiLogicError(f"field '{id_col}' is required")
+        await update_row(session, table, id_col, ident, values, user,
+                         cabang_scoped=not kantor_only)
+        await commit_or_400(session)
+        return envelope(id_register=ident)
+
+    if allow_delete:
+        @router.delete(f"{path}/{{row_id}}")
+        async def dele(
+            row_id: str,
+            user: dict = Depends(get_current_user),
+            session: AsyncSession = Depends(get_session),
+        ):
+            await soft_delete(session, table, id_col, row_id, user,
+                              cabang_scoped=not kantor_only)
+            await commit_or_400(session)
+            return envelope(id_register=row_id)
+
+    @router.post(f"{path}/{{row_id}}/authorize")
+    async def authorize(
+        row_id: str,
+        body: dict = Body(default={"status": 1}),
+        user: dict = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ):
+        await set_authorized(session, table, id_col, row_id, user, int(body.get("status", 1)),
+                             cabang_scoped=not kantor_only)
+        await commit_or_400(session)
+        return envelope(id_register=row_id)
+
+
+async def pre_create(table: str, values: dict, kantor: str, session: AsyncSession) -> None:
+    """setup_gl_master primary key includes reg_no — the legacy create SP
+    assigned max(reg_no)+1; do the same here. Also mirror account_no_flag."""
+    if table != "setup_gl_master":
+        return
+    sg = await get_table("setup_gl_master")
+    if not values.get("reg_no"):
+        nxt = await session.scalar(
+            select(func.coalesce(func.max(sg.c.reg_no), 0) + 1).where(sg.c.id_kantor == kantor)
+        )
+        values["reg_no"] = int(nxt)
+    values.setdefault("account_no_flag", values.get("account_no", ""))
+
+
+async def _decorate(table: str, rows: list[dict], kantor: str, session: AsyncSession) -> list[dict]:
+    if not rows:
+        return rows
+    if table == "setup_department":
+        names = {r["id_department"]: r.get("nama_department") for r in rows}
+        for r in rows:
+            r["nama_department_parent"] = names.get(r.get("id_department_parent") or "")
+    elif table == "setup_gl_master":
+        ru = await session.execute(
+            select(RefUmumDetil.kode, RefUmumDetil.keterangan).where(
+                RefUmumDetil.kode_referensi_umum == "00004"
+            )
+        )
+        flags = {str(k): v for k, v in ru.all()}
+        for r in rows:
+            r["keterangan_account_class"] = CLASS_LABELS.get(str(r.get("account_class")))
+            r["keterangan_account_flag"] = flags.get(str(r.get("account_flag") or ""))
+    elif table == "setup_taxes":
+        sg = await get_table("setup_gl_master")
+        names = {
+            str(r._mapping.account_no): r._mapping.account_name
+            for r in (await session.execute(
+                select(sg.c.account_no, sg.c.account_name).where(sg.c.id_kantor == kantor)
+            ))
+        }
+        for r in rows:
+            r["account_name_sales_tax"] = names.get(str(r.get("sales_tax_account") or ""))
+            r["account_name_purchase_tax"] = names.get(str(r.get("purchase_tax_account") or ""))
+    return rows
+
+
+# ---------- entity wiring ----------
+# list_cols = grid columns + decoration sources + edit-form prefill columns;
+# entities with no FE page (item-categories, working-areas, employees) keep
+# the full select. Audit/geo columns are never selected by a list.
+
+register_setup("/setup/branches", "setup_kantor", "id_cabang",
+               name_col="nama_kantor", kantor_only=True,
+               list_cols=("id_cabang", "id_cabang_induk", "nama_kantor", "alamat", "dati2",
+                          "kodepos", "id_negara", "npwp", "no_telp", "no_hp", "no_fax",
+                          "email", "nama_kepala_cabang", "tanggal_aktif", "tanggal_non_aktif",
+                          "status_aktif", "status_otorisasi"))
+register_setup("/setup/warehouses", "setup_warehouse", "id_warehouse",
+               name_col="warehouse_name",
+               list_cols=("id_warehouse", "warehouse_name", "warehouse_type", "address",
+                          "id_negara", "dati2", "kodepos", "person_in_charge", "deskripsi",
+                          "status_aktif", "status_otorisasi"))
+register_setup("/setup/departments", "setup_department", "id_department",
+               name_col="nama_department", kantor_only=True,
+               list_cols=("id_department", "id_department_parent", "nama_department",
+                          "department_head", "department_sector", "deskripsi",
+                          "status_aktif", "status_otorisasi"))
+register_setup("/setup/gl-accounts", "setup_gl_master", "account_no",
+               name_col="account_name", kantor_only=True,
+               required=("account_no", "account_name", "account_class"),
+               list_cols=("account_no", "reg_no", "account_class", "account_no_parent",
+                          "account_no_flag", "account_name", "normal_balance", "gl_value",
+                          "account_flag", "deskripsi", "status_aktif", "status_otorisasi"))
+register_setup("/setup/taxes", "setup_taxes", "tax_code",
+               name_col="tax_name", kantor_only=True, required=("tax_code", "tax_name"),
+               list_cols=("tax_code", "tax_name", "tax_rate", "deskripsi",
+                          "sales_tax_account", "purchase_tax_account", "status_otorisasi"))
+register_setup("/setup/item-units", "setup_item_unit", "kode",
+               name_col="keterangan", kantor_only=True,
+               list_cols=("kode", "keterangan", "deskripsi", "status_otorisasi"))
+register_setup("/setup/item-categories", "setup_item_category", "kode",
+               name_col="keterangan", kantor_only=True)
+register_setup("/setup/working-areas", "setup_working_area", "id_area",
+               name_col="nama_area")
+register_setup("/setup/terms", "setup_terms", "id_terms",
+               name_col="terms_name", kantor_only=True, allow_delete=False,
+               list_cols=("id_terms", "terms_name", "if_paid_within", "discount",
+                          "net_due_in", "cash_on_delivery", "deskripsi", "status_otorisasi"))
+register_setup("/setup/employees", "setup_employee", "id_employee",
+               name_col="employee_name", kantor_only=True,
+               required=())
+
+
+@router.get("/setup/refs")
+async def setup_refs(
+    code: str = Query(..., min_length=1, max_length=5),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Dropdown values from ref_umum_detil (no SP for this in the legacy app).
+
+    Frequently used codes: 00015 item types, 00016 inventory part types,
+    00017 time units, 00001/00002 status flags, 00024 FOB.
+    Ordered by Kode (the legacy `Nomor` column does not exist in this DB).
+    """
+    rows = (
+        await session.execute(
+            select(RefUmumDetil.kode, RefUmumDetil.keterangan)
+            .where(RefUmumDetil.kode_referensi_umum == code)
+            .order_by(RefUmumDetil.kode)
+        )
+    ).all()
+    return {"rows": [{"Kode": k, "Keterangan": ket} for k, ket in rows]}
