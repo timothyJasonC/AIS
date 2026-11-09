@@ -64,7 +64,7 @@ export function ReportSheet({
       <div className="bg-white border border-slate-200 shadow-sm rounded-sm px-10 py-8 print:border-0 print:shadow-none print:px-4">
         <div className="flex items-start justify-between border-b-2 border-brand-600 pb-4 mb-6">
           <div>
-            <div className="text-xs uppercase tracking-widest text-slate-400">MEDIAN ERP</div>
+            <div className="text-xs uppercase tracking-widest text-slate-400">BeMediOn</div>
             <div className="text-lg font-semibold text-slate-800">
               PT Median Sejahtera
             </div>

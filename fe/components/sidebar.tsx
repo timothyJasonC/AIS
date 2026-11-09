@@ -185,8 +185,8 @@ export function Sidebar({
           }`}
         >
           <div className={`transition-opacity duration-300 ${collapsed ? "lg:opacity-0 lg:w-0" : ""}`}>
-            <div className="text-white font-bold text-lg tracking-wide">MEDIAN</div>
-            <div className="text-xs text-slate-400 mt-0.5">ERP Remake</div>
+            <div className="text-white font-bold text-lg tracking-wide">BeMediOn</div>
+            <div className="text-xs text-slate-400 mt-0.5">Beyond Accounting. Always On.</div>
           </div>
           <button
             type="button"

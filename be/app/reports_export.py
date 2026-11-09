@@ -360,7 +360,7 @@ def _pdf_story(kind: str, data: dict, name_w: float, show_prev: bool) -> list:
     title, sub = _meta(data, kind)
     period, scope = sub.split("\n", 1)
     story: list = [
-        Paragraph("MEDIAN ERP", _P_BRAND),
+        Paragraph("BeMediOn", _P_BRAND),
         Paragraph(COMPANY, _P_TITLE),
         Spacer(1, 4),
         Paragraph(_esc(title), _P_REPORT),

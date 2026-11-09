@@ -31,8 +31,8 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-100">
       <form onSubmit={submit} className="w-full max-w-sm bg-white rounded-xl shadow p-8 space-y-4">
         <div>
-          <h1 className="text-2xl font-bold text-brand-700">MEDIAN</h1>
-          <p className="text-sm text-slate-500">Enterprise Resource Planning</p>
+          <h1 className="text-2xl font-bold text-brand-700">BeMediOn</h1>
+          <p className="text-sm text-slate-500">Beyond Accounting. Always On.</p>
         </div>
         <div>
           <label className="block text-sm font-medium mb-1">Username</label>

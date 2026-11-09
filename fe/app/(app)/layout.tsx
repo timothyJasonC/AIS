@@ -48,7 +48,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         >
           {mobileOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
-        <span className="font-bold tracking-wide">MEDIAN</span>
+        <span className="font-bold tracking-wide">BeMediOn</span>
       </header>
 
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={closeMobile} />

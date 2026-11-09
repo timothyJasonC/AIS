@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MEDIAN ERP",
-  description: "MEDIAN ERP remake — Next.js + FastAPI + stored procedures",
+  title: "BeMediOn",
+  description: "BeMediOn — Beyond Accounting. Always On.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

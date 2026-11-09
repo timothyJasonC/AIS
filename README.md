@@ -1,4 +1,4 @@
-# MEDIAN ERP — Remake
+# BeMediOn — Beyond Accounting. Always On.
 
 Remake dari ERP MEDIAN lama (ASP.NET WebForms + MySQL/MariaDB) menjadi:
 
