@@ -1,0 +1,63 @@
+# Server 182 (bemedion.buana.ai). Run from repo root:
+#   docker compose -f deploy/docker-compose.yml up -d --build --wait
+# deploy/.env (CI variable ENV_FILE, not committed) holds DB_*, JWT_*,
+# SEED_ADMIN_*, DEFAULT_ID_* and PUBLIC_URL. Ports bind to 127.0.0.1 only;
+# host nginx sends /api/ to be and everything else to fe.
+
+name: bemedion
+
+services:
+  db:
+    image: postgres:17.0
+    container_name: bemedion-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?}
+      POSTGRES_USER: ${DB_USER:?}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # initdb runs only on an EMPTY volume
+      - ../db/pg/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  be:
+    build: ../be
+    image: bemedion-be:latest
+    container_name: bemedion-be
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    ports:
+      - "127.0.0.1:${BE_PORT:-3022}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  fe:
+    build:
+      context: ../fe
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_URL:?}
+    image: bemedion-fe:latest
+    container_name: bemedion-fe
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FE_PORT:-3023}:3000"
+    depends_on:
+      - be
+
+volumes:
+  pgdata:
+    name: bemedion-pgdata

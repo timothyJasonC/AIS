@@ -1,0 +1,30 @@
+stages:
+  - deploy
+
+# Server 182: branch main -> bemedion.buana.ai (deploy/docker-compose.yml).
+# ENV_FILE adalah CI/CD Variable bertipe File (isi deploy/.env), scope environment production.
+deploy-production:
+  stage: deploy
+  tags:
+    - staging-182.253.221.169
+  environment:
+    name: production
+    url: https://bemedion.buana.ai
+  variables:
+    DEPLOY_DIR: /opt/data/bemedion.buana.ai
+    REPO_URL: https://repo.buana.ai/buana-ai/median_remake.git
+  script:
+    - |
+      if [ ! -d "$DEPLOY_DIR/.git" ]; then
+        git clone --branch "$CI_COMMIT_REF_NAME" "$CI_REPOSITORY_URL" "$DEPLOY_DIR"
+        git -C "$DEPLOY_DIR" remote set-url origin "$REPO_URL"
+      fi
+    - cd "$DEPLOY_DIR"
+    - git fetch "$CI_REPOSITORY_URL" "$CI_COMMIT_REF_NAME"
+    - git reset --hard FETCH_HEAD
+    - install -m 600 "$ENV_FILE" deploy/.env
+    - docker compose -f deploy/docker-compose.yml up -d --build --wait --wait-timeout 300
+    - docker image prune -f
+    - curl -fsS http://127.0.0.1:3022/api/health
+  only:
+    - main
