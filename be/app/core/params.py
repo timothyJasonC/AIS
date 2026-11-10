@@ -129,4 +129,16 @@ async def map_payload(payload: dict, table: str, valid_columns: set[str]) -> dic
                 col = guess
         if col:
             out[col] = value
+    # Legacy columns carry tight varchar limits (jenis_penempatan varchar(2),
+    # dsb.); without this guard an oversized value crashes deep inside asyncpg
+    # as a 500 StringDataRightTruncation. Reject with a readable 400 instead.
+    from .service import ApiLogicError  # local import avoids a cycle
+
+    for col, value in out.items():
+        if isinstance(value, str):
+            maxlen = getattr(tbl.c[col].type, "length", None)
+            if maxlen and len(value) > maxlen:
+                raise ApiLogicError(
+                    f"field '{col}' maksimal {maxlen} karakter (dikirim {len(value)})"
+                )
     return out

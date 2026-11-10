@@ -5,6 +5,7 @@ import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ArrowLeft } from "lucide-r
 import { api } from "@/lib/api";
 import { Button, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { ColumnDef, FieldDef, FormRenderer, ListPagination, spKeyToCol } from "@/components/crud";
+import { IoButtons } from "@/components/io";
 
 // FormRenderer is defined inside crud.tsx but not exported; re-declare a minimal
 // version here to avoid circular churn. It renders FieldDef[] to inputs.
@@ -340,7 +341,10 @@ export function DocPage({
         <div>
           <h1 className="text-xl font-bold">{title}</h1>
         </div>
-        <div className="space-x-2">
+        <div className="flex flex-wrap gap-2">
+          {/* documents are export-only: a flat sheet can't carry header+detail
+              lines + posting side effects (BE registry marks them allow_import=false) */}
+          <IoButtons apiPath={apiPath} label={title} query={{ q1: search, ...listQuery }} allowImport={false} onImported={load} />
           <Button variant="secondary" onClick={load}>
             <RefreshCw size={14} className={`inline -mt-0.5 mr-1 ${loading ? "animate-spin" : ""}`} /> Muat
           </Button>

@@ -8,6 +8,7 @@ import { fieldCol } from "@/lib/keymap";
 import { recordHref } from "@/lib/slug";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { SearchSelect } from "@/components/search_select";
+import { IoButtons } from "@/components/io";
 
 export interface Option {
   value: string;
@@ -218,6 +219,7 @@ export function EntityCrudPage({
   canUpdate = true,
   canDelete = true,
   canAuthorize = true,
+  io = "both",
   table,
   detailBase,
   detailNameKey,
@@ -236,6 +238,7 @@ export function EntityCrudPage({
   table?: string; // snake_case entity name — unlocks keymap EXCEPTIONS for prefill
   detailBase?: string; // e.g. "/items" — first column becomes an Odoo-style slug link
   detailNameKey?: string; // row column carrying the display name for the slug
+  io?: "both" | "export" | "none"; // Import/Export buttons (BE registry /io/*); default both
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -356,17 +359,28 @@ export function EntityCrudPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold">{title}</h1>
           {description && <p className="text-sm text-slate-500">{description}</p>}
         </div>
-        {canCreate && (
-          <Button onClick={openCreate}>
-            <Plus size={16} className="inline -mt-0.5 mr-1" />
-            Tambah
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {io !== "none" && (
+            <IoButtons
+              apiPath={apiPath}
+              label={title}
+              query={{ q1: search, ...listQuery }}
+              allowImport={io === "both"}
+              onImported={load}
+            />
+          )}
+          {canCreate && (
+            <Button onClick={openCreate}>
+              <Plus size={16} className="inline -mt-0.5 mr-1" />
+              Tambah
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex gap-2">

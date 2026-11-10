@@ -10,7 +10,9 @@ from sqlalchemy import text
 from .core.db import close_engine, get_session_factory, init_engine
 from .core.seed import seed
 from .core.service import ApiLogicError, envelope
-from .routers import auth, inventory, masters, purchase, reports, sales, setup
+from .routers import (assets, auth, cashbook, inventory, io, journal, masters,
+                      payments, purchase, recon, reports, sales, setup,
+                      trial_balance)
 
 
 @asynccontextmanager
@@ -44,6 +46,13 @@ app.include_router(sales.router, prefix="/api", tags=["sales"])
 app.include_router(purchase.router, prefix="/api", tags=["purchase"])
 app.include_router(inventory.router, prefix="/api", tags=["inventory"])
 app.include_router(reports.router, prefix="/api", tags=["reports"])
+app.include_router(journal.router, prefix="/api", tags=["journal"])
+app.include_router(io.router, prefix="/api", tags=["import-export"])
+app.include_router(payments.router, prefix="/api", tags=["payments"])
+app.include_router(recon.router, prefix="/api", tags=["recon"])
+app.include_router(assets.router, prefix="/api", tags=["assets"])
+app.include_router(trial_balance.router, prefix="/api", tags=["trial-balance"])
+app.include_router(cashbook.router, prefix="/api", tags=["cashbook"])
 
 
 @app.get("/api/health")

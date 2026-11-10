@@ -25,6 +25,7 @@ from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.models import RefUmumDetil
 from ..core.params import map_payload
+from ..core.registry import register_io
 from ..core.security import get_current_user
 from ..core.service import (
     ApiLogicError,
@@ -173,6 +174,9 @@ def register_setup(
         await commit_or_400(session)
         return envelope(id_register=row_id)
 
+    register_io(path, kind="setup", table=table, id_col=id_col, name_col=name_col,
+                list_cols=list_cols, required=required, cabang_scoped=not kantor_only)
+
 
 async def pre_create(table: str, values: dict, kantor: str, session: AsyncSession) -> None:
     """setup_gl_master primary key includes reg_no — the legacy create SP
@@ -245,7 +249,7 @@ register_setup("/setup/gl-accounts", "setup_gl_master", "account_no",
                required=("account_no", "account_name", "account_class"),
                list_cols=("account_no", "reg_no", "account_class", "account_no_parent",
                           "account_no_flag", "account_name", "normal_balance", "gl_value",
-                          "account_flag", "deskripsi", "status_aktif", "status_otorisasi"))
+                          "account_flag", "header_status", "deskripsi", "status_aktif", "status_otorisasi"))
 register_setup("/setup/taxes", "setup_taxes", "tax_code",
                name_col="tax_name", kantor_only=True, required=("tax_code", "tax_name"),
                list_cols=("tax_code", "tax_name", "tax_rate", "deskripsi",
@@ -264,6 +268,10 @@ register_setup("/setup/terms", "setup_terms", "id_terms",
 register_setup("/setup/employees", "setup_employee", "id_employee",
                name_col="employee_name", kantor_only=True,
                required=())
+# fixed-asset masters (routers/assets.py reads these for asset_type/fiscal info;
+# both tables are kantor-scoped with no id_cabang column)
+register_setup("/setup/fiscal-types", "setup_fixed_asset_fiscal_type", "id_fiscal_type", name_col="fiscal_type_name", required=("id_fiscal_type","fiscal_type_name"))
+register_setup("/setup/asset-types", "setup_fixed_asset_type", "id_asset_type", name_col="asset_type_name", required=("id_asset_type","asset_type_name"))
 
 
 @router.get("/setup/refs")

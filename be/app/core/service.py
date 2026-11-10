@@ -25,6 +25,7 @@ import re
 from decimal import Decimal
 
 from sqlalchemy import func, insert, select, update
+from sqlalchemy.exc import IntegrityError
 
 from .metadata import get_table
 
@@ -231,7 +232,14 @@ async def insert_row(session, table: str, values: dict, user: dict) -> dict:
         clean.setdefault("update_user", user["sub"])
     if "update_date" in tbl.c:
         clean.setdefault("update_date", dt.datetime.now())
-    await session.execute(insert(tbl).values(**clean))
+    try:
+        await session.execute(insert(tbl).values(**clean))
+    except IntegrityError as e:
+        # asyncpg raises at execute(), not commit() — commit_or_400 alone
+        # would never see it. Common here: the id collides with a soft-deleted
+        # row (status_data=0) that still holds the PK.
+        await session.rollback()
+        raise ApiLogicError(f"kode/data duplikat: {getattr(e.orig, 'as_string', lambda: str(e))()}") from e
     return clean
 
 
@@ -386,7 +394,14 @@ async def add_detail(session, table: str, id_col: str, ident: str, values: dict,
     clean.setdefault("id_kantor", kantor)
     if "id_cabang" in tbl.c:
         clean.setdefault("id_cabang", cabang)
-    await session.execute(insert(tbl).values(**clean))
+    try:
+        await session.execute(insert(tbl).values(**clean))
+    except IntegrityError as e:
+        # asyncpg raises at execute(), not commit() — commit_or_400 alone
+        # would never see it. Common here: the id collides with a soft-deleted
+        # row (status_data=0) that still holds the PK.
+        await session.rollback()
+        raise ApiLogicError(f"kode/data duplikat: {getattr(e.orig, 'as_string', lambda: str(e))()}") from e
     return clean
 
 

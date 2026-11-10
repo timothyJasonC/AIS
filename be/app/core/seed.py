@@ -106,6 +106,7 @@ async def seed() -> None:
         await _seed_period(session, {o.id_kantor for o in offices})
         await _seed_coa(session, {o.id_kantor for o in offices})
         await _seed_ref_labels(session)
+        await _seed_ref_penempatan(session)
         await session.commit()
 
 
@@ -205,3 +206,25 @@ async def _seed_ref_labels(session) -> None:
         if (code_ref, kode) in existing:
             continue
         session.add(RefUmumDetil(kode_referensi_umum=code_ref, kode=kode, keterangan=ket))
+
+
+async def _seed_ref_penempatan(session) -> None:
+    """ref_jenis_penempatan — bank placement combo the legacy BankAccount page
+    bound from the DB (codes are varchar(2): 10 Giro, 20 Savings, 30 Time
+    Deposit, 40 Deposit Certificate). Rows copied from the 2023 legacy backup;
+    seeded idempotently so companies can rename labels without losing edits."""
+    rp = await get_table("ref_jenis_penempatan")
+    legacy = [
+        (1, "10", "Giro"),
+        (2, "20", "Savings"),
+        (3, "30", "Time Deposit"),
+        (4, "40", "Deposit Certificate"),
+    ]
+    have = set((await session.execute(select(rp.c["Kode"]))).scalars())
+    for nomor, kode, ket in legacy:
+        if kode in have:
+            continue
+        await session.execute(insert(rp).values({
+            "Nomor": nomor, "Kode": kode, "Keterangan": ket,
+            "Update_Date": dt.datetime(2017, 1, 1), "Versi": "1.00",
+        }))

@@ -31,6 +31,7 @@ export function SearchSelect({
   placeholder = "— cari —",
   initialLabel,
   disabled = false,
+  filter,
   pageSize = 5,
   debounceMs = 300,
   className = "",
@@ -44,6 +45,7 @@ export function SearchSelect({
   placeholder?: string;
   initialLabel?: string; // prefill when the caller's row already has the name
   disabled?: boolean;
+  filter?: (row: any) => boolean; // drop fetched rows client-side (e.g. GL header accounts)
   pageSize?: number; // rows per fetch AND rows displayed
   debounceMs?: number; // keystroke pause before hitting the server
   className?: string;
@@ -87,6 +89,7 @@ export function SearchSelect({
 
   const mapRows = (rows: any[]): RowOption[] =>
     (rows || [])
+      .filter(filter ?? (() => true))
       .map((r: any) => {
         const raw = pick(r, valueKey);
         if (raw === undefined || raw === null || raw === "") return null;

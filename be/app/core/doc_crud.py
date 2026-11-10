@@ -33,6 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .db import get_session
 from .metadata import get_table
 from .params import map_payload
+from .posting import post_pairs, void_legs
+from .registry import register_io
 from .security import get_current_user
 from .service import (
     ApiLogicError,
@@ -405,11 +407,52 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         user: dict = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ):
-        await set_authorized(session, spec.table, spec.id_col, row_id, user,
-                             int(body.get("status", 1)),
+        """Authorize / un-authorize. For sales & purchase INVOICES this also
+        posts / voids the GL journal (kode JINV/PINV, no_dokumen = invoice id):
+        sales -> Piutang 1103 / Pendapatan 4101 + PPN 2102 (all demo COA leaf
+        codes) plus HPP 5101 / Persediaan 1104 when the header carries a
+        total_cost; purchase -> Persediaan 1104 + PPN Masukan 2102 credit
+        Hutang 2101. Idempotent: re-authorizing an invoice that already has
+        active legs does NOT double-post; un-authorize voids them (so the
+        un-authorize-then-delete flow leaves no ghost journals)."""
+        status = int(body.get("status", 1))
+        kantor, cabang = ctx(user)
+        header = None
+        if spec.invoice_type is not None:
+            header = await _header_row(session, spec, row_id, kantor, cabang)
+            if header is None:
+                raise ApiLogicError("data not found")
+        await set_authorized(session, spec.table, spec.id_col, row_id, user, status,
                              date_field=spec.date_col, extra_where=[await _invoice_cond(spec)] if spec.invoice_type is not None else None)
+        message = ""
+        if spec.invoice_type is not None:
+            kode = "JINV" if spec.invoice_type == 1 else "PINV"
+            mt = await get_table("master_transaksi")
+            if status == 1:
+                posted = await session.scalar(
+                    select(func.count()).select_from(mt).where(
+                        mt.c.id_cabang == cabang, mt.c.kode_transaksi == kode,
+                        mt.c.no_dokumen == row_id, mt.c.status_transaksi == 1)
+                ) or 0
+                if not posted:
+                    h = row_to_json(dict(header._mapping))
+                    legs = _invoice_legs(h)
+                    if legs:
+                        await post_pairs(
+                            session, user, tgl=h.get(spec.date_col), kode=kode, no_dok=row_id,
+                            lines=legs,
+                            counter_ref="JIVN" if spec.invoice_type == 1 else "JPVN",
+                            prefix="JIV" if spec.invoice_type == 1 else "JPU",
+                        )
+                        message = f"Jurnal GL {kode} otomatis diposting."
+                    else:
+                        message = "Invoice tanpa nilai — tidak ada jurnal yang diposting."
+            else:
+                n = await void_legs(session, user, kode=kode, no_dok=row_id)
+                if n:
+                    message = f"{n} baris jurnal {kode} dibatalkan."
         await commit_or_400(session)
-        return envelope(id_register=row_id)
+        return envelope(message=message, id_register=row_id)
 
     if spec.details_table:
         @router.get(f"{path}/{{row_id}}/details")
@@ -493,8 +536,43 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             await commit_or_400(session)
             return envelope()
 
+    register_io(path, kind="doc", table=spec.table, id_col=spec.id_col,
+                list_cols=spec.list_cols, allow_import=False, spec=spec)
+
 
 # ---------- small shared helpers used by the endpoints above ----------
+
+# Demo-COA leaf codes used by the auto invoice posting (v1 hardcode; per-
+# partner/per-item account mapping (customer_gl_account / item_gl_account) is
+# a future refinement). Mirrors the JINV/PINV demo journals exactly.
+INV_PIUTANG, INV_PENDAPATAN, INV_PPN = "1103", "4101", "2102"
+INV_HPP, INV_PERSEDIAAN = "5101", "1104"
+PUR_PERSEDIAAN, PUR_HUTANG = "1104", "2101"
+
+
+def _invoice_legs(h: dict) -> list[tuple[str, str, float, str]]:
+    """Balanced debit/credit pairs for one transaction_invoice header."""
+    g = float(h.get("grand_total") or 0)
+    vat = float(h.get("total_vat") or 0)
+    cost = float(h.get("total_cost") or 0)
+    tt = int(h.get("transaction_type") or 0)
+    legs: list[tuple[str, str, float, str]] = []
+    if tt == 1:  # sales: Piutang full grand, revenue net, PPN on top; HPP from cost
+        base = round(g - vat, 2)
+        if base > 0:
+            legs.append((INV_PIUTANG, INV_PENDAPATAN, base, "Penjualan"))
+        if vat > 0:
+            legs.append((INV_PIUTANG, INV_PPN, vat, "PPN keluaran"))
+        if cost > 0:
+            legs.append((INV_HPP, INV_PERSEDIAAN, cost, "HPP penjualan"))
+    elif tt == 2:  # purchase: Persediaan + PPN masukan against Hutang
+        base = round(g - vat, 2)
+        if base > 0:
+            legs.append((PUR_PERSEDIAAN, PUR_HUTANG, base, "Pembelian barang"))
+        if vat > 0:
+            legs.append((INV_PPN, PUR_HUTANG, vat, "PPN pembelian"))
+    return legs
+
 
 async def _invoice_cond(spec: DocSpec):
     """Extra filter keeping sales/purchase invoices apart (TransactionType)."""

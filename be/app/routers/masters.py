@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.params import map_payload
+from ..core.registry import register_io
 from ..core.security import get_current_user
 from ..core.service import (
     ApiLogicError,
@@ -171,13 +172,15 @@ def register_master(
         ident = str(values.get(id_col, "") or "").strip()
         tbl = await get_table(table)
         if ident:
+            # NB: no status_data filter — a soft-deleted row still holds the
+            # PK, so its id can never be reused (legacy behaviour).
             dup = await session.scalar(
                 select(func.count()).select_from(tbl).where(
-                    tbl.c.id_kantor == kantor, tbl.c[id_col] == ident, tbl.c.status_data == 1
+                    tbl.c.id_kantor == kantor, tbl.c[id_col] == ident
                 )
             )
             if dup:
-                raise ApiLogicError("ID already exists.")
+                raise ApiLogicError("ID already exists (possibly a deleted record).")
         else:
             if ref_code is None:
                 raise ApiLogicError(f"{id_col} is required")
@@ -231,6 +234,9 @@ def register_master(
         await commit_or_400(session)
         return envelope(id_register=row_id)
 
+    register_io(path, kind="master", table=table, id_col=id_col, name_col=name_col,
+                list_cols=list_cols, required=required, cabang_scoped=cabang_scoped)
+
 
 # ---------- entity wiring (counter codes from the legacy *_create SP bodies) ----------
 # list_cols = grid columns + decoration sources + the columns the edit form
@@ -266,8 +272,16 @@ register_master(
                "no_telp", "no_hp", "no_fax", "email", "contact_person", "webpage", "valuta",
                "deskripsi", "status_aktif", "status_otorisasi"),
 )
+# NB: the REAL PK of bank_account is (id_kantor, id_cabang, nomor_rekening) —
+# the old id_col="account_no" was a phantom column (GET/POST/PUT/DELETE all
+# failed with KeyError). Fixed to nomor_rekening, matching the FE page.
 register_master(
-    path="/bank-accounts", table="bank_account", id_col="account_no", ref_code=None, name_col="nama_pemilik",
-    search_cols=("account_no", "nama_pemilik", "jenis_penempatan"),
-    required=("account_no", "nama_pemilik"),
+    path="/bank-accounts", table="bank_account", id_col="nomor_rekening", ref_code=None, name_col="nama_pemilik",
+    search_cols=("nomor_rekening", "nama_pemilik", "jenis_penempatan"),
+    required=("nomor_rekening", "nama_pemilik"),
+    # NB: bank_account has NO status_aktif column — AllAktif combo degrades
+    # to "authorized only" here (same as setup_item_unit).
+    list_cols=("nomor_rekening", "nama_pemilik", "sandi_bank", "jenis_penempatan", "valuta",
+               "lokasi_bank", "tanggal_buka", "saldo_awal", "gl_induk",
+               "status_data", "status_otorisasi"),
 )

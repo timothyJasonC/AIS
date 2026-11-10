@@ -7,6 +7,8 @@ import {
   Car, Undo2, Boxes, ClipboardList, SlidersHorizontal, Building2, Warehouse,
   Network, BookOpen, Percent, LogOut, ScrollText, UserCog, Ruler,
   Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
+  NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark, Wrench, Layers,
+  ListChecks,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +21,7 @@ const NAV = [
       { label: "Item", href: "/items", icon: Package },
       { label: "Customer", href: "/customers", icon: Users },
       { label: "Vendor", href: "/vendors", icon: Truck },
+      { label: "Aset Tetap", href: "/assets", icon: Hammer },
     ],
   },
   {
@@ -50,13 +53,20 @@ const NAV = [
   },
   {
     label: "Transaksi",
-    items: [{ label: "Riwayat Transaksi", href: "/transactions", icon: ScrollText }],
+    items: [
+      { label: "Riwayat Transaksi", href: "/transactions", icon: ScrollText },
+      { label: "Jurnal Umum", href: "/journal", icon: NotebookPen },
+      { label: "Pembayaran", href: "/payments", icon: HandCoins },
+      { label: "Recon Piutang/Utang", href: "/recon", icon: ClipboardCheck },
+      { label: "Buku Kas & Bank", href: "/cashbook", icon: Landmark },
+    ],
   },
   {
     label: "Laporan",
     items: [
       { label: "Laporan Neraca", href: "/reports/balance-sheet", icon: Scale },
       { label: "Laba Rugi", href: "/reports/profit-loss", icon: TrendingUp },
+      { label: "Neraca Saldo", href: "/reports/trial-balance", icon: ListChecks },
     ],
   },
   {
@@ -66,6 +76,9 @@ const NAV = [
       { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse },
       { label: "Department", href: "/setup/departments", icon: Network },
       { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen },
+      { label: "Bank Account", href: "/setup/bank-accounts", icon: Landmark },
+      { label: "Asset Type", href: "/setup/asset-types", icon: Wrench },
+      { label: "Fiscal Type", href: "/setup/fiscal-types", icon: Layers },
       { label: "Tax", href: "/setup/taxes", icon: Percent },
       { label: "Item Unit", href: "/setup/item-units", icon: Ruler },
       { label: "Users", href: "/setup/users", icon: UserCog },

@@ -348,3 +348,70 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   q1=00003→1, page_size=500→422), dekorasi row tetap utuh (customer_name, so_total_price
   DO=grand_total SO, resolve-by-value SearchSelect), dropdown AllAktif terisi setelah
   row setup di-authorisasi, 5 route FE 200
+- [x] **2026-11-10 sesi 8: halaman Jurnal Umum (BELUM DI-COMMIT, sesuai request)** —
+  `be/app/routers/journal.py`: GET /journal (desc, filter from/to/kode/q, page, total D/K per
+  halaman + nama akun), GET /journal/codes, POST /journal (baris balance acc_debit↔acc_credit,
+  paket MJE-nnnnn dari counter ref_sys MJEN, validasi akun leaf/tidak sama/nominal>0, TANPA
+  gate periode), DELETE /journal/{paket}?kode= hanya JU/OB/MJE- (guard tolak JINV/PINV).
+  GET /journal/entry/{paket} = ENTRI UTUH: dokumen memposting beberapa paket sekaligus
+  (penjualan+PPN+HPP kode & no_dokumen & tanggal sama → digabung 1 entri ala Odoo);
+  manual (MJE-) = 1 paket. FE `journal/page.tsx`: list semua jurnal (manual+otomatis) +
+  wizard Saldo Awal (akun penyeimbang auto "MODAL", kode OB) + editor Jurnal Manual (JU/OB) +
+  klik baris → modal rincian debit/kredit layout T-account ala Odoo (1 baris per akun, kolom Debit kiri / Kredit kanan, total di kedua kolom). SearchSelect prop `filter`; gl-accounts list_cols
+  +header_status (picker hides akun header). Verifikasi: tsc bersih, entry PKG0007 → 3 kaki
+  (Kas→Pendapatan 384.500 + Kas→PPN 42.295 + HPP→Persediaan 249.925, total 676.720 D=K),
+  neraca tetap balanced setelah create/delete, void→404, guard delete dokumen → 400.
+- [x] **2026-11-10 sesi 9: Import/Export semua list (BELUM DI-COMMIT)** —
+  `core/registry.py` didaftarkan otomatis oleh register_setup/masters/doc (27 entity).
+  `routers/io.py`: GET /io/entities|/io/export|/io/template (sheet Import+Info),
+  POST /io/preview (DRY-RUN: header wajib id_col, coerce tipe per kolom xlsx,
+  pesan panjang/not-null, checklist insert/update menentukan aksi, guard COA match
+  on account_no [PK-nya reg_no] -> insert tolak dobel, update ke reg_no existing;
+  dup intra-file dideteksi), POST /io/commit (token 15mnt, savepoint per baris,
+  pesan IntegrityError diringkas _short_err). Dokumen (header+detail) EXPORT-ONLY
+  by design — flat sheet gak bisa bawa baris detail + efek posting.
+  Jurnal khusus (`journal.py`): /journal/export, /journal/import/template|preview|
+  commit — INSERT-only + guard anti dobel-posting (paket ada -> skip; kaki identik
+  status=1 -> skip; akun header -> error; multi-baris 1 no_package = 1 entri).
+  requirements += python-multipart. FE: lib/api apiUpload+saveBlob,
+  components/io.tsx (IoButtons + ImportDialog checklist -> Validasi -> tabel
+  BARU/UPDATE/LEWAT/ERROR -> Import), EntityCrudPage prop io (both/export/none),
+  doc.tsx Export only, jurnal page Export+Import (mode checklist disembunyikan).
+  Verifikasi curl: items upsert (1 insert IOT1, 1 update 00001, dup PK savepoint
+  "kode duplikat"), COA (update 1101 in-place 1 baris, insert 9999 reg_no auto,
+  insert-only nolak dgn pesan guard), jurnal (identik & PKG0005 skip, akun header
+  error, BARU-1 2 kaki 1 entri), export so(8)/coa(23)/jurnal ok, doc import -> 400
+  jelas. SEMUA data uji dibalik (item, COA, jurnal) — DB dev identik sebelum uji.
+- [x] **2026-11-10 sesi 10: Pembayaran, Recon, Buku Kas/Bank, Aset Tetap+Penyusutan, Neraca Saldo & Jurnal Penutup (BELUM DI-COMMIT)** —
+  Fondasi posting: `core/posting.py` (post_pairs/next_package/void_legs via counter
+  ref_sys), `doc_crud authorize hook` → invoice di-authorize memposting JINV/PINV
+  otomatis (JIV-/PIV-nnnnn, idempotent; un-authorize membatalkan kaki via void_legs) —
+  sebelumnya HANYA seed_demo yang menulis master_transaksi.
+  Router baru: `payments.py` (advance_payment; metode TUNAI→1101/BANK→rekening,
+  jatuh ke invoice FIFO, JPAY), `recon.py` (list outstanding + apply/unapply,
+  tabel transaction_invoice_advance_payment), `assets.py` (fixed_assets CRUD+authorize
+  → jurnal FAS, penyusutan bulanan DEPR (metode fiskal: 0=garis lurus, maskot
+  int), disposal DSP dg pembongkaran pasang: akumulasi dibalik + buku↔kas + rug/laba),
+  `trial_balance.py` (GET /reports/trial-balance + closing preview/post/unpost JCL,
+  guard anti tutup dua kali), `cashbook.py` (GET /cashbook?account=&from=&to= running
+  balance per akun kas/bank). FE halaman baru: /payments, /recon, /assets (depreciate
+  + dispose), /cashbook, /reports/trial-balance (+wizard tutup buku) — sidebar
+  Transaksi & Laporan diperluas.
+  Perbaikan schema-wiring: bank_account id_col "account_no" phantom → nomor_rekening
+  (PK asli id_kantor,id_cabang,nomor_rekening); seed ref_jenis_penempatan (kode 10/20/
+  30/40 dari backup legacy 2023 — kolom varchar(2), opsi FE lama "Giro"/"Tabungan" free
+  text pasti 500); guard length generik di map_payload (400 "maksimal N karakter",
+  bukan 500 truncation asyncpg); insert_row membungkus IntegrityError (raised at
+  execute, bukan commit — commit_or_400 tidak pernah melihatnya) → 400 "kode/data
+  duplikat"; dup-precheck master tak lagi filter status_data (baris soft-delete tetap
+  memegang PK, legacy behaviour); payment_type TUNAI/BANK & asset_status AKTIF/JUAL
+  (kolom varchar(5)).
+  Verifikasi curl end-to-end: authorize invoice 00010 → JIV-00001 3 kaki (idempoten),
+  PAY-00001 1102→1103 + recon paid 600rb/outstanding 510rb, statement kas & bank
+  running balance, FAS-00001 12jt → DEP-00001 166.666,67 → DSP-00001 rugi 1.833.333,33,
+  TB balanced True, tutup buku 2026 JCL-00001 (pindah 32,163,161 ke 3102) → post ulang
+  ditolak → unpost bersih. bank-accounts full CRUD+authorize (guard hapus tdk
+  terotorisasi), payload kepanjangan → 400 rapi, ID soft-delete ditolak. SEMUA data uji
+  dihapus fisik (GL+header+asset+bank+counter JIVN/JCLN/MJEN/PAYN/PAYMT/DEPN/DISP/FASN,
+  TRINV→9) — TB demo 168.899,232 D=K, neraca 106.576,621 balanced. FE image rebuilt;
+  9 halaman 200. Build fe pertama gagal transient, ulangan plain-build sukses.

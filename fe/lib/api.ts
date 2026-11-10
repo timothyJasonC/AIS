@@ -116,3 +116,39 @@ export async function apiBlob(
   }
   return await res.blob();
 }
+
+// Multipart POST (xlsx uploads for the /api/io import flow). Same auth/401
+// handling as api(); FormData body — the browser sets the multipart boundary.
+export async function apiUpload(path: string, form: FormData): Promise<any> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/api${path}`, {
+    method: "POST", headers, body: form, cache: "no-store",
+  });
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  if (!res.ok) {
+    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/login")) {
+      clearSession();
+      window.location.href = "/login";
+    }
+    const detail = data?.detail ?? data?.message ?? `HTTP ${res.status}`;
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return data as any;
+}
+
+// Trigger a browser download from an apiBlob() result.
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
