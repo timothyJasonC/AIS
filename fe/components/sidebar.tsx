@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Package, Users, Truck, ShoppingCart, FileText, FilePlus2,
   Car, Undo2, Boxes, ClipboardList, SlidersHorizontal, Building2, Warehouse,
-  Network, BookOpen, Percent, LogOut, ScrollText, UserCog,
+  Network, BookOpen, Percent, LogOut, ScrollText, UserCog, Ruler,
   Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
@@ -67,6 +67,7 @@ const NAV = [
       { label: "Department", href: "/setup/departments", icon: Network },
       { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen },
       { label: "Tax", href: "/setup/taxes", icon: Percent },
+      { label: "Item Unit", href: "/setup/item-units", icon: Ruler },
       { label: "Users", href: "/setup/users", icon: UserCog },
     ],
   },
