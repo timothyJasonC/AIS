@@ -140,10 +140,10 @@ async def transactions(
     stmt = (
         select(view_all_transaksi)
         .where(view_all_transaksi.c.id_cabang == user.get("id_cabang"))
-        .order_by(
-            view_all_transaksi.c.tanggal_transaksi,
-            view_all_transaksi.c.no_dokumen,
-            view_all_transaksi.c.reg_no,
+        .order_by(  # newest journal on top
+            view_all_transaksi.c.tanggal_transaksi.desc(),
+            view_all_transaksi.c.no_dokumen.desc(),
+            view_all_transaksi.c.reg_no.desc(),
         )
         .limit(int(limit))
     )

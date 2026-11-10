@@ -314,9 +314,10 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         total = await session.scalar(
             select(func.count()).select_from(tbl).where(*conds)
         ) or 0
+        # newest first — latest document date on top, newest code as tie-break
         res = await session.execute(
             select(*(tbl.c[c] for c in cols)).where(*conds)
-            .order_by(tbl.c[spec.id_col])
+            .order_by(tbl.c[spec.date_col].desc(), tbl.c[spec.id_col].desc())
             .limit(page_size).offset((page - 1) * page_size)
         )
         rows = [row_to_json(dict(r._mapping)) for r in res]
