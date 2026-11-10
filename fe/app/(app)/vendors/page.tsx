@@ -9,6 +9,9 @@ export default function VendorsPage() {
       description="Master pemasok"
       apiPath="/vendors"
       idParam="IDVendor"
+      table="vendor"
+      detailBase="/vendors"
+      detailNameKey="nama_vendor"
       listQuery={{ field1: "IDVendor", field2: "All" }}
       columns={[
         { key: "id_vendor", label: "Kode", className: "font-mono" },

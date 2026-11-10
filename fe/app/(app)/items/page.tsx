@@ -9,6 +9,9 @@ export default function ItemsPage() {
       description="Master barang & jasa"
       apiPath="/items"
       idParam="IDItem"
+      table="item"
+      detailBase="/items"
+      detailNameKey="nama_item"
       listQuery={{ field1: "IDItem", field2: "AllAktif" }}
       columns={[
         { key: "id_item", label: "Kode", className: "font-mono" },
@@ -28,7 +31,7 @@ export default function ItemsPage() {
           key: "ItemUnit",
           label: "Unit",
           type: "select",
-          optionsFrom: { path: "/setup/item-units", value: "Kode", label: "keterangan" },
+          optionsFrom: { path: "/setup/item-units", value: "kode", label: "keterangan" },
           half: true,
         },
         {

@@ -9,6 +9,9 @@ export default function CustomersPage() {
       description="Master pelanggan"
       apiPath="/customers"
       idParam="IDCustomer"
+      table="customer"
+      detailBase="/customers"
+      detailNameKey="nama_customer"
       listQuery={{ field1: "IDCustomer", field2: "All" }}
       columns={[
         { key: "id_customer", label: "Kode", className: "font-mono" },

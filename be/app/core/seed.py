@@ -24,6 +24,7 @@ from .config import settings
 from .db import get_session_factory
 from .metadata import get_table
 from .models import RefUmumDetil, RemakeUsers
+from .ref_master import REF_DETAIL_ROWS
 from .security import hash_password
 
 # (class, account_no, name, parent, normal_balance) — headers have no leaf postings
@@ -54,12 +55,13 @@ DEFAULT_COA = [
 ]
 
 REF_LABELS = [
+    # Indonesian overrides on top of the legacy dictionary (core/ref_master.py).
+    # NOTE: codes must match legacy exactly — fob (00024) uses "01"/"02" and is
+    # covered by the dictionary itself; the old "1"/"2" rows here were bogus.
     ("00001", "1", "Aktif"),
     ("00001", "0", "Non-Aktif"),
     ("00002", "1", "Otorisasi"),
     ("00002", "0", "Belum Otorisasi"),
-    ("00024", "1", "FOB Destination"),
-    ("00024", "2", "FOB Shipping Point"),
 ]
 
 
@@ -182,11 +184,24 @@ async def _seed_coa(session, kantor_codes) -> None:
 
 
 async def _seed_ref_labels(session) -> None:
+    """Seed the reference dictionary (ref_umum_detil). The legacy app shipped
+    it prepopulated; FE dropdowns read it (Tipe Item 00015, Part Type 00016,
+    GL classes 00003/00004, tax facilities 00011/00019/00020, ...). The full
+    124-row dictionary extracted from the 2023 legacy backup lives in
+    core/ref_master.py; our nicer Indonesian REF_LABELS win where they overlap.
+    Existing rows are never overwritten (companies may have renamed labels)."""
+    wanted: dict[tuple[str, str], str] = {}
+    for code_ref, kode, ket in REF_DETAIL_ROWS:
+        wanted[(code_ref, kode.strip())] = ket
     for code_ref, kode, ket in REF_LABELS:
-        found = await session.scalar(
-            select(func.count()).select_from(RefUmumDetil).where(
-                RefUmumDetil.kode_referensi_umum == code_ref, RefUmumDetil.kode == kode
-            )
-        )
-        if not found:
-            session.add(RefUmumDetil(kode_referensi_umum=code_ref, kode=kode, keterangan=ket))
+        wanted[(code_ref, kode)] = ket
+    existing = {
+        (str(r.kode_referensi_umum).strip(), str(r.kode).strip())
+        for r in (await session.execute(
+            select(RefUmumDetil.kode_referensi_umum, RefUmumDetil.kode)
+        ))
+    }
+    for (code_ref, kode), ket in wanted.items():
+        if (code_ref, kode) in existing:
+            continue
+        session.add(RefUmumDetil(kode_referensi_umum=code_ref, kode=kode, keterangan=ket))

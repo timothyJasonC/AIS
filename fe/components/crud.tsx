@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { api } from "@/lib/api";
+import { fieldCol } from "@/lib/keymap";
+import { recordHref } from "@/lib/slug";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { SearchSelect } from "@/components/search_select";
 
@@ -215,6 +218,9 @@ export function EntityCrudPage({
   canUpdate = true,
   canDelete = true,
   canAuthorize = true,
+  table,
+  detailBase,
+  detailNameKey,
 }: {
   title: string;
   description?: string;
@@ -227,6 +233,9 @@ export function EntityCrudPage({
   canUpdate?: boolean;
   canDelete?: boolean;
   canAuthorize?: boolean;
+  table?: string; // snake_case entity name — unlocks keymap EXCEPTIONS for prefill
+  detailBase?: string; // e.g. "/items" — first column becomes an Odoo-style slug link
+  detailNameKey?: string; // row column carrying the display name for the slug
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -279,8 +288,14 @@ export function EntityCrudPage({
   const openEdit = (row: any) => {
     const init: Record<string, string> = {};
     for (const f of formFields) {
-      const v = row[f.key] ?? row[f.dataKey ?? spKeyToCol(f.key)];
-      if (v !== undefined && v !== null) init[f.key] = String(v);
+      // candidates: explicit dataKey, then the backend params.py mirror map
+      // (fe/lib/keymap — e.g. ItemName -> nama_item), then the naive camel guess
+      const candidates = [f.dataKey, fieldCol(f.key, table), spKeyToCol(f.key), f.key];
+      let v: any;
+      for (const col of candidates) {
+        if (col && row[col] !== undefined && row[col] !== null) { v = row[col]; break; }
+      }
+      if (v !== undefined) init[f.key] = String(v);
       if (f.type === "checkbox") init[f.key] = String(Number(v ?? 1));
     }
     setValues(init);
@@ -394,11 +409,24 @@ export function EntityCrudPage({
                 </td>
               </tr>
             )}
-            {rows.map((row, i) => (
+            {rows.map((row, i) => {
+              const rowId = row[idParam.toLowerCase()] ?? row[spKeyToCol(idParam)] ?? row[idParam];
+              return (
               <tr key={i} className="border-b border-slate-100 hover:bg-slate-50">
-                {columns.map((c) => (
+                {columns.map((c, ci) => (
                   <td key={c.key} className={`px-3 py-2 ${c.className ?? ""}`}>
-                    {c.render ? c.render(row) : formatCell(row[c.key])}
+                    {ci === 0 && detailBase && rowId ? (
+                      <Link
+                        href={recordHref(detailBase, rowId, detailNameKey ? row[detailNameKey] : undefined)}
+                        className="text-brand-700 hover:underline font-medium"
+                      >
+                        {formatCell(row[c.key])}
+                      </Link>
+                    ) : c.render ? (
+                      c.render(row)
+                    ) : (
+                      formatCell(row[c.key])
+                    )}
                   </td>
                 ))}
                 <td className="px-3 py-2">
@@ -422,7 +450,8 @@ export function EntityCrudPage({
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

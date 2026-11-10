@@ -142,6 +142,24 @@ def register_master(
         page_data["rows"] = _decorate(page_data["rows"], await _maps_for(session, kantor, cabang), table)
         return {**page_data, "result_sets": 1}
 
+    @router.get(f"{path}/{{row_id}}")
+    async def get_row(
+        row_id: str,
+        user: dict = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ):
+        """Full (und projected) decorated row — the record detail pages and
+        edit prefills read this instead of a slim list row."""
+        kantor, cabang = ctx(user)
+        tbl = await get_table(table)
+        conds = [tbl.c.id_kantor == kantor, tbl.c[id_col] == row_id, tbl.c.status_data == 1]
+        if cabang_scoped and "id_cabang" in tbl.c:
+            conds.append(tbl.c.id_cabang == cabang)
+        rows = [row_to_json(dict(r._mapping)) for r in (await session.execute(select(tbl).where(*conds)))]
+        if not rows:
+            raise ApiLogicError("data not found")
+        return {"rows": _decorate(rows, await _maps_for(session, kantor, cabang), table)}
+
     @router.post(path)
     async def create(
         body: dict = Body(...),

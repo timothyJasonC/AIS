@@ -1,10 +1,40 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-08 (Tahap 1 + PostgreSQL 17 + laporan Odoo + export PDF/Excel +
-> UI polish: responsive sidebar, select/datepicker/search-select, list pagination).
+> Status terakhir: 2026-11-10 (Tahap 1 + PG17 + laporan Odoo + export PDF/Excel + UI polish
+> sesi 5/6 + sesi 7: prefill edit fix + halaman detail record ala Odoo (slug id)).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-08 sesi 6
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-10 sesi 7
+
+**Prefill edit bener (bug user: "field default value ga masuk"):** akar = kunci form
+PascalCase legacy nggak selalu = nama kolom snake_case. Dulu FE nebak doank
+(`ItemName`→`item_name` padahal kolomnya `nama_item`; `AlamatVendor`→`alamat_vendor`
+padahal `alamat`; `DefaultDepartment`→`id_department`; `WarehouseID`→`id_warehouse`;
+`ItemDesc`→`deskripsi`; `DefaultCurrency`(vendor)→`valuta`). Fix: **`fe/lib/keymap.ts`**
+mirror tabel EXCEPTIONS backend (`be/app/core/params.py`); `EntityCrudPage` kini terima
+prop `table` (item/customer/vendor), `openEdit` coba candidates
+`[dataKey, fieldCol(key,table), spKeyToCol, key]`. Catatan: field yang masih kosong di
+Edit Item/Vendor (warehouse, dept, HPP, barcode, tipe, alamat) emang NULL di seed —
+bukan bug; mapping-nya udah bener (terbukti `GET /api/items/00001` kumpulin semua key).
+
+**Detail record ala Odoo (slug id) untuk item/customer/vendor:** halaman
+`/items/00001-beras-pandan-wangi-5kg`, `/customers/00001-pt-maju-jaya`,
+`/vendors/00001-pt-sumber-rezeki` (`fe/app/(app)/{item,customer,vendor}/[slug]/page.tsx`
++ komponen `fe/components/record_detail.tsx`). id = segmen sebelum dash pertama
+(`fe/lib/slug.ts` `idFromSlug`; link dibuat `recordHref(id, nama)` — kolom pertama list
+jadi link biru). Data dari **endpoint BARU `GET /api/{items,customers,vendors}/{id}`**
+(`register_master.get_row` di masters.py — row PENUH + dekorasi, bukan slim list). 404 →
+400 legacy "data not found". Read-only dulu (edit masih dr dialog list).
+
+Verifikasi sesi 7: `tsc` bersih; be+fe di-rebuild & `up -d`; `GET /items/00001` keys ok,
+`/vendors/00001`, `/customers/00001` ok; `items/ZZZZ`→400; resolve SearchSelect
+`q1=WH001`→1; ke-3 halaman detail 200; baris list punya `nama_*` utk slug.
+Catatan ops: token smoke `/tmp/pgtok` hilang tiap hari — login `POST /api/auth/login`
+admin/admin123 → field **`token`** (bukan access_token).
+
+_(sesi 6 di bawah tetap berlaku — cari "sesi 6")_
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-08 sesi 6
 
 **DB sudah PostgreSQL 17.0** (bukan MariaDB lagi): container `median-db` postgres:17.0
 :5433, schema dari `db/pg/schema.sql` (converter `db/pg/convert_schema.py`, SP/functions
@@ -128,6 +158,9 @@ Sisa kerja = **polish Tahap 2**, bukan blocker:
   item-categories/working-areas/employees tetap full-select krn tak ada konsumen FE),
   q1 = ILIKE id OR search_cols (po_number/po_and_invoice_number). Endpoint baru
   `GET {path}/{id}` (row penuh + dekor) utk prefill edit DocPage. EXPLAIN: Index Scan + Limit.
+- [x] **2026-11-10 sesi 7: `GET /api/{items,customers,vendors}/{id}`** — route
+  `register_master.get_row` (row PENUH tanpa proyeksi + dekorasi `keterangan_*`;
+  tidak ketemu → 400 "data not found"). Dipakai halaman detail record FE.
 - [x] **2026-11-08 sesi 5: `reports_export.py`** — renderer PDF (reportlab platypus: header
   PT, tabel seksi ber-indent level COA, LINEBEFORE total, kotak total, footer halaman) &
   XLSX (openpyxl: indent per level, number_format `#,##0.00`, kolom Saldo Awal).
@@ -200,6 +233,30 @@ Sisa kerja = **polish Tahap 2**, bukan blocker:
   `ListPagination` ("Halaman X dari Y (N data)" + Prev/Next + page-size 10/25/50/100),
   search box DocPage, opsi dropdown kirim page_size=200 (sesi 6: optionsFrom jadi
   SearchSelect, preload ilang).
+- [x] **2026-11-10 sesi 7: fix prefill edit form** — `fe/lib/keymap.ts` (mirror
+  `params.py` EXCEPTIONS: ItemName→nama_item, AlamatVendor→alamat, DefaultDepartment→
+  id_department, WarehouseID→id_warehouse, DefaultCurrency→valuta vendor, dst);
+  `EntityCrudPage` prop `table` + `openEdit` candidates [dataKey, fieldCol, camel, key].
+- [x] **2026-11-10 sesi 7b: kamus referensi kosong (bug user: "Tipe Item isi dmn?")** —
+  DB baru cuma ke-seed 6 label `ref_umum_detil`; dropdown `refCode` (00015 Tipe Item,
+  00016 Part Type, 00003/00004 kelas GL, 00011/00019/00020 fasilitas pajak, dst) kosong
+  semua. Fix: **124 baris / 25 kode ref** diekstrak dari backup legacy 2023
+  (`Frontend/MEDIAN/MEDIAN/BackupDB/backup_20230526145555.sql`) →
+  `be/app/core/ref_master.py` (`REF_DETAIL_ROWS`) → bootstrap `_seed_ref_labels` nyemai
+  semua (row existing tak pernah di-overwrite; `REF_LABELS` ID menang di kode yg sama).
+  Sekalian hapus label fob 00024 kode "1/2" yang BOGUS (legacy = "01/02"; kini
+  `fob_name` list dokumen ikut kebaca). Verifikasi: `refs?code=00015` → 4 opsi,
+  total row = 124.
+- [x] **2026-11-10 sesi 7c: SearchSelect key kapital (bug Unit di Item)** — spec
+  `optionsFrom value:"Kode"` (sisa PascalCase jaman SP; 1-satunya dari 70+ spec) bikin
+  option value kosong → select nggak ngisi. Fix items page → `"kode"` + SearchSelect
+  lookup case-insensitive & baris tanpa value dibuang (`pick()`).
+- [x] **2026-11-10 sesi 7: halaman detail record ala Odoo (slug id)** —
+  `/items/[slug]`, `/customers/[slug]`, `/vendors/[slug]` + `components/record_detail.tsx`
+  + `lib/slug.ts` (recordHref/idFromSlug — id sebelum dash pertama); kolom pertama list
+  jadi link biru (`detailBase`+`detailNameKey`). Read-only dulu — edit masih dari dialog
+  list. [ ] klik-uji browser + pertimbangkan aksi Edit di halaman detail + related
+  documents (chatter ala Odoo) kalau perlu.
 
 ### Pages
 - [x] /items, /customers, /vendors (agent FE-1, config + curl-verified)

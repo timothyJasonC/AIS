@@ -73,12 +73,28 @@ export function SearchSelect({
   const initialLabelRef = useRef<string | undefined>(initialLabel);
   initialLabelRef.current = initialLabel;
 
+  // ORM rows use lowercase column names; legacy page configs sometimes name them
+  // PascalCase (old SP display keys, e.g. "Kode"). Resolve case-insensitively and
+  // drop rows whose value key is missing entirely — an empty option value silently
+  // "selects nothing" and looks like the picker is broken (item Unit bug 2026-11-10).
+  const pick = (r: any, key: string): any => {
+    if (r == null) return undefined;
+    if (r[key] !== undefined) return r[key];
+    const lower = key.toLowerCase();
+    const actual = Object.keys(r).find((k) => k.toLowerCase() === lower);
+    return actual ? r[actual] : undefined;
+  };
+
   const mapRows = (rows: any[]): RowOption[] =>
-    (rows || []).map((r: any) => {
-      const opt: RowOption = { value: String(r[valueKey] ?? ""), label: String(r[labelKey] ?? r[valueKey] ?? "") };
-      if (opt.value) labelCache.current.set(opt.value, opt.label);
-      return opt;
-    });
+    (rows || [])
+      .map((r: any) => {
+        const raw = pick(r, valueKey);
+        if (raw === undefined || raw === null || raw === "") return null;
+        const opt: RowOption = { value: String(raw), label: String(pick(r, labelKey) ?? raw) };
+        labelCache.current.set(opt.value, opt.label);
+        return opt;
+      })
+      .filter((o): o is RowOption => o !== null);
 
   const doFetch = async (q: string) => {
     const my = ++seq.current;
@@ -123,12 +139,12 @@ export function SearchSelect({
           query: { field2: "AllAktif", ...extraQuery, q1: value, page: 1, page_size: pageSize },
         });
         if (cancelled || my !== resolveSeq.current) return;
-        const hit = (data.rows || []).find((r: any) => String(r[valueKey]) === value);
+        const hit = (data.rows || []).find((r: any) => String(pick(r, valueKey)) === value);
         const hint = initialLabelRef.current != null && String(initialLabelRef.current) !== ""
           ? String(initialLabelRef.current)
           : undefined;
         const label = hit
-          ? String(hit[labelKey] ?? hit[valueKey] ?? "")
+          ? String(pick(hit, labelKey) ?? pick(hit, valueKey) ?? "")
           : hint;
         if (label !== undefined) {
           labelCache.current.set(value, label);
