@@ -267,11 +267,49 @@ register_setup("/setup/terms", "setup_terms", "id_terms",
                           "net_due_in", "cash_on_delivery", "deskripsi", "status_otorisasi"))
 register_setup("/setup/employees", "setup_employee", "id_employee",
                name_col="employee_name", kantor_only=True,
-               required=())
+               required=(),
+               list_cols=("id_employee", "employee_name", "employee_type", "address",
+                          "dati2", "kodepos", "id_negara", "no_telp", "no_hp", "email",
+                          "status_aktif", "status_otorisasi"))
+register_setup("/setup/employee-types", "setup_employee_type", "id_type",
+               name_col="keterangan", kantor_only=True,
+               list_cols=("id_type", "keterangan", "deskripsi", "status_otorisasi"))
 # fixed-asset masters (routers/assets.py reads these for asset_type/fiscal info;
 # both tables are kantor-scoped with no id_cabang column)
 register_setup("/setup/fiscal-types", "setup_fixed_asset_fiscal_type", "id_fiscal_type", name_col="fiscal_type_name", required=("id_fiscal_type","fiscal_type_name"))
 register_setup("/setup/asset-types", "setup_fixed_asset_type", "id_asset_type", name_col="asset_type_name", required=("id_asset_type","asset_type_name"))
+
+
+# ref_valuta / ref_negara / ref_dati2 are standalone legacy lookup tables (NOT
+# ref_umum_detil). FE pickers hit this with SearchSelect's contract: q1 ILIKE
+# Kode OR Keterangan + page/page_size envelope. Bootstrap seeds all three from
+# core/ref_lokasi.py (rows extracted from the 2023 legacy backup).
+_REF_TABLES = {"valuta": "ref_valuta", "negara": "ref_negara", "dati2": "ref_dati2"}
+
+
+@router.get("/setup/lookups")
+async def setup_lookups(
+    name: str = Query(..., description="valuta | negara | dati2"),
+    q1: str = Query(""),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=200),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    table = _REF_TABLES.get(name.lower().strip())
+    if table is None:
+        raise ApiLogicError(f"lookup '{name}' tidak dikenal (valuta|negara|dati2)")
+    tbl = await get_table(table)
+    conds = []
+    if q1:
+        conds.append(or_(tbl.c["Kode"].ilike(f"%{q1}%"), tbl.c["Keterangan"].ilike(f"%{q1}%")))
+    total = await session.scalar(select(func.count()).select_from(tbl).where(*conds)) or 0
+    rows = (await session.execute(
+        select(tbl.c["Kode"].label("kode"), tbl.c["Keterangan"].label("keterangan"))
+        .where(*conds).order_by(tbl.c["Kode"]).limit(int(page_size)).offset((page - 1) * int(page_size))
+    )).all()
+    return {"rows": [dict(r._mapping) for r in rows], "total": total,
+            "page": page, "page_size": page_size, "result_sets": 1}
 
 
 @router.get("/setup/refs")
