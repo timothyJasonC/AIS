@@ -16,66 +16,136 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import reports_export
+from ..core.access import load_levels
 from ..core.db import get_session
 from ..core.metadata import get_table
-from ..core.models import (
-    Customer,
-    DeliveryOrder,
-    Item,
-    ItemAdjustment,
-    ItemOpeningBalance,
-    ItemTransfer,
-    PurchaseOrder,
-    PurchaseQuotation,
-    ReceiveItem,
-    SalesOrder,
-    SalesQuotation,
-    TransactionInvoice,
-    Vendor,
-    view_all_transaksi,
-)
+from ..core.models import ItemOpeningBalance, RemakeUsers, view_all_transaksi
 from ..core.security import get_current_user
 
 router = APIRouter()
 
-MASTER_MODELS = (("item", Item), ("customer", Customer), ("vendor", Vendor))
-
-DOC_MODELS = (
-    SalesOrder,
-    SalesQuotation,
-    DeliveryOrder,
-    TransactionInvoice,
-    PurchaseOrder,
-    PurchaseQuotation,
-    ReceiveItem,
-    ItemTransfer,
-    ItemAdjustment,
-)
+# Dashboard tiles per RBAC module (core/access.py). A section renders only for
+# modules the caller can read (level>=1; admin sees all). Tuples:
+#   (table, label, href, extra conds on that table)
+UNAPPROVED_DOCS: dict[str, list[tuple[str, str, str, tuple]]] = {
+    "sales": [
+        ("sales_quotation", "Sales Quotation", "/sales/quotations", ()),
+        ("sales_order", "Sales Order", "/sales/orders", ()),
+        ("delivery_order", "Delivery Order", "/sales/delivery-orders", ()),
+        ("transaction_invoice", "Sales Invoice", "/sales/invoices", (("transaction_type", 1),)),
+        ("sales_return", "Sales Return", "/sales/returns", ()),
+    ],
+    "purchase": [
+        ("purchase_quotation", "Purchase Quotation", "/purchase/quotations", ()),
+        ("purchase_order", "Purchase Order", "/purchase/orders", ()),
+        ("receive_item", "Receive Item", "/purchase/receive-items", ()),
+        ("transaction_invoice", "Purchase Invoice", "/purchase/invoices", (("transaction_type", 2),)),
+        ("purchase_return", "Purchase Return", "/purchase/returns", ()),
+    ],
+    "inventory": [
+        ("item_order", "Item Order", "/inventory/orders", ()),
+        ("item_transfer", "Item Transfer", "/inventory/transfers", ()),
+        ("item_adjustment", "Item Adjustment", "/inventory/adjustments", ()),
+    ],
+}
 
 
 @router.get("/dashboard")
 async def dashboard(user: dict = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Role-aware home dashboard: one section per RBAC module the caller can
+    read (level>=1). Content mirrors what that module's pages actually manage
+    (pending approvals, month turnover, outstanding balances) so every tile is
+    actionable from the module itself. Not module-guarded in the middleware —
+    the endpoint filters per caller instead; with no readable module the FE
+    shows an access-request empty state."""
     kantor, cabang = user.get("id_kantor"), user.get("id_cabang")
+    role = user.get("role")
+    all_modules = ("masters", "sales", "purchase", "inventory", "assets",
+                   "journal", "reports", "setup")
+    levels: dict[str, int] = (
+        dict.fromkeys(all_modules, 3) if role == "admin"
+        else await load_levels(session, user.get("sub") or "")
+    )
+    today = dt.date.today()
+    month_start = today.replace(day=1)
 
-    def scoped(model, *conds):
-        return (model.id_kantor == kantor, model.id_cabang == cabang, *conds)
+    async def count_of(t, *conds) -> int:
+        where = [t.c.id_kantor == kantor]
+        if "id_cabang" in t.c:  # kantor-level tables (setup_department/employee) lack it
+            where.append(t.c.id_cabang == cabang)
+        return await session.scalar(select(func.count()).select_from(t).where(*where, *conds)) or 0
 
-    counts: dict = {}
-    for label, model in MASTER_MODELS:
-        n = await session.scalar(
-            select(func.count()).select_from(model).where(*scoped(model, model.status_data == 1))
+    def stat(label, value, href="", money=False):
+        return {"label": label, "value": round(float(value), 2) if money else int(value or 0),
+                "href": href, "money": money}
+
+    def scoped_docs(table, conds):
+        return (table.c.id_kantor == kantor, table.c.id_cabang == cabang,
+                table.c.status_data == 1, *conds)
+
+    sections: list[dict] = []
+
+    def add(module: str, title: str, stats: list[dict], table: dict | None = None):
+        if levels.get(module, 0) < 1:
+            return
+        sec = {"module": module, "title": title, "level": levels.get(module, 0), "stats": stats}
+        if table:
+            sec["table"] = table
+        sections.append(sec)
+
+    # ---- Penjualan & Pembelian ------------------------------------------------
+    ti = await get_table("transaction_invoice")
+    inv_ok = (ti.c.status_otorisasi == 1, ti.c.status_data == 1)
+
+    async def inv_sum(type_: int, expr, *extra) -> float:
+        v = await session.scalar(
+            select(func.coalesce(func.sum(expr), 0)).where(
+                *scoped_docs(ti, (ti.c.transaction_type == type_, *inv_ok, *extra))
+            )
         )
-        counts[label] = n or 0
+        return float(v or 0)
 
-    unapproved: dict = {}
-    for model in DOC_MODELS:
+    async def month_turnover(type_: int) -> float:
+        return await inv_sum(type_, ti.c.grand_total,
+                             ti.c.transaction_invoice_date >= month_start,
+                             ti.c.transaction_invoice_date <= today)
+
+    async def unpaid_total(type_: int) -> tuple[float, int]:
+        total = await inv_sum(type_, ti.c.grand_total - func.coalesce(ti.c.total_paid, 0))
         n = await session.scalar(
-            select(func.count())
-            .select_from(model)
-            .where(*scoped(model, model.status_otorisasi == 0, model.status_data == 1))
-        )
-        unapproved[model.__tablename__] = n or 0
+            select(func.count()).select_from(ti).where(
+                *scoped_docs(ti, (ti.c.transaction_type == type_, *inv_ok,
+                                  ti.c.grand_total - func.coalesce(ti.c.total_paid, 0) > 0))
+            )
+        ) or 0
+        return round(total, 2), int(n)
 
+    async def unapproved_tiles(module: str) -> list[dict]:
+        tiles = []
+        for tname, label, href, extra in UNAPPROVED_DOCS[module]:
+            t = await get_table(tname)
+            conds = [t.c.id_kantor == kantor, t.c.id_cabang == cabang,
+                     t.c.status_otorisasi == 0, t.c.status_data == 1]
+            for col, val in extra:
+                conds.append(t.c[col] == val)
+            n = await session.scalar(select(func.count()).select_from(t).where(*conds)) or 0
+            tiles.append(stat(f"{label} belum diotorisasi", n, href))
+        return tiles
+
+    piutang_total, piutang_n = await unpaid_total(1)
+    utang_total, utang_n = await unpaid_total(2)
+    add("sales", "Penjualan", [
+        stat("Penjualan bulan ini", await month_turnover(1), "/sales/invoices", money=True),
+        stat(f"Piutang belum lunas ({piutang_n} invoice)", piutang_total, "/recon", money=True),
+        *(await unapproved_tiles("sales")),
+    ])
+    add("purchase", "Pembelian", [
+        stat("Pembelian bulan ini", await month_turnover(2), "/purchase/invoices", money=True),
+        stat(f"Utang belum bayar ({utang_n} invoice)", utang_total, "/recon", money=True),
+        *(await unapproved_tiles("purchase")),
+    ])
+
+    # ---- Inventory --------------------------------------------------------------
     # Stock value: latest opening-balance row per item+warehouse. NOT item_saldo
     # (GL ledger fed only by the posting module, out of scope Tahap 1 -> always
     # empty) and NOT item.current_qty (maintained by posting triggers -> 0).
@@ -93,30 +163,138 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
         .group_by(ItemOpeningBalance.id_item, ItemOpeningBalance.id_warehouse)
         .subquery()
     )
-    total = await session.scalar(
-        select(func.coalesce(func.sum(ItemOpeningBalance.total), 0))
-        .select_from(ItemOpeningBalance)
-        .join(
-            latest,
-            (ItemOpeningBalance.id_item == latest.c.id_item)
-            & (ItemOpeningBalance.id_warehouse == latest.c.id_warehouse)
-            & (ItemOpeningBalance.tanggal == latest.c.max_tgl),
+    stock_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(ItemOpeningBalance.total), 0),
+                func.count(func.distinct(latest.c.id_item)),
+            ).select_from(ItemOpeningBalance).join(
+                latest,
+                (ItemOpeningBalance.id_item == latest.c.id_item)
+                & (ItemOpeningBalance.id_warehouse == latest.c.id_warehouse)
+                & (ItemOpeningBalance.tanggal == latest.c.max_tgl),
+            ).where(
+                ItemOpeningBalance.id_kantor == kantor,
+                ItemOpeningBalance.id_cabang == cabang,
+                ItemOpeningBalance.flag_data == 1,
+            )
         )
-        .where(
-            ItemOpeningBalance.id_kantor == kantor,
-            ItemOpeningBalance.id_cabang == cabang,
-            ItemOpeningBalance.flag_data == 1,
-        )
-    )
-    if isinstance(total, Decimal):
-        total = float(total)
+    ).one()
+    add("inventory", "Inventory", [
+        stat("Nilai stok", stock_row[0], "/inventory/transfers", money=True),
+        stat("Item punya kartu stok", stock_row[1], "/items"),
+        *(await unapproved_tiles("inventory")),
+    ])
+
+    # ---- Jurnal & Pembayaran ----------------------------------------------------
+    mt = await get_table("master_transaksi")
+    journal_ok = (mt.c.id_cabang == cabang, mt.c.status_transaksi == 1)
+    journal_month = stat("Jurnal dibuat bulan ini", await session.scalar(
+        select(func.count(func.distinct(mt.c.no_package))).where(
+            *journal_ok, mt.c.tanggal_transaksi >= month_start, mt.c.tanggal_transaksi <= today)
+    ) or 0, "/journal")
+    journal_turn = stat("Mutasi jurnal bulan ini", await session.scalar(
+        select(func.coalesce(func.sum(mt.c.nominal), 0)).where(
+            *journal_ok, mt.c.tanggal_transaksi >= month_start, mt.c.tanggal_transaksi <= today)
+    ) or 0, "/journal", money=True)
+    ap = await get_table("advance_payment")
+    pending_pay = stat("Pembayaran belum diotorisasi", await count_of(
+        ap, ap.c.status_otorisasi == 0, ap.c.status_data == 1), "/payments")
+    recent = (await session.execute(
+        select(
+            mt.c.no_package,
+            func.max(mt.c.tanggal_transaksi).label("tgl"),
+            func.min(mt.c.kode_transaksi).label("kode"),
+            func.min(mt.c.no_dokumen).label("no_dok"),
+            func.min(mt.c.keterangan).label("ket"),
+            func.sum(mt.c.nominal).label("nominal"),
+        ).where(*journal_ok).group_by(mt.c.no_package)
+        .order_by(func.max(mt.c.tanggal_transaksi).desc(), mt.c.no_package.desc()).limit(5)
+    )).all()
+    add("journal", "Jurnal & Pembayaran", [journal_month, journal_turn, pending_pay], table={
+        "title": "Entri jurnal terbaru",
+        "columns": ["tanggal", "no_dokumen", "kode_transaksi", "keterangan", "nominal"],
+        "rows": [[r.tgl.isoformat() if r.tgl else "", r.no_dok or r.no_package, r.kode,
+                  r.ket or "", float(r.nominal or 0)] for r in recent],
+    })
+
+    # ---- Aset Tetap ---------------------------------------------------------------
+    fa = await get_table("fixed_assets")
+    assets_ok = (fa.c.status_data == 1, fa.c.status_aktif == 1, fa.c.status_otorisasi == 1,
+                 fa.c.asset_status.is_(None) | (fa.c.asset_status.notin_(("JUAL", "DISPOSED"))))
+    asset_sums = (await session.execute(
+        select(func.count(), func.coalesce(func.sum(fa.c.acquisition_value), 0),
+               func.coalesce(func.sum(fa.c.book_value), 0)).where(
+            fa.c.id_kantor == kantor, fa.c.id_cabang == cabang, *assets_ok)
+    )).one()
+    add("assets", "Aset Tetap", [
+        stat("Aset aktif terotorisasi", asset_sums[0], "/assets"),
+        stat("Nilai perolehan", asset_sums[1], "/assets", money=True),
+        stat("Nilai buku", asset_sums[2], "/assets", money=True),
+        stat("Belum diotorisasi", await count_of(
+            fa, fa.c.status_otorisasi == 0, fa.c.status_data == 1), "/assets"),
+    ])
+
+    # ---- Laporan Keuangan (angka == halaman Neraca/Laba Rugi) ---------------------
+    accounts = await _coa_accounts(session, kantor)
+    pnl_acc = [a.account_no for a in accounts if a.account_class in ("4", "5", "6")
+               and not a.is_group]
+    aset_acc = [a.account_no for a in accounts if a.account_class == "1" and not a.is_group]
+
+    def pnl_between(signed_a: dict[str, float], signed_b: dict[str, float]) -> float:
+        return round(-sum(signed_a.get(a, 0.0) - signed_b.get(a, 0.0) for a in pnl_acc), 2)
+
+    signed_today = await _signed_balances(session, kantor, cabang, today)
+    signed_eom_prev = await _signed_balances(session, kantor, cabang, month_start - dt.timedelta(days=1))
+    add("reports", "Laporan Keuangan", [
+        stat("Total aset s/d hari ini",
+             round(sum(signed_today.get(a, 0.0) for a in aset_acc), 2), "/reports/balance-sheet", money=True),
+        stat("Laba bulan ini", pnl_between(signed_today, signed_eom_prev), "/reports/profit-loss", money=True),
+        stat("Laba berjalan (belum ditutup)", pnl_between(signed_today, {}), "/reports/balance-sheet", money=True),
+    ])
+
+    # ---- Master Data & Setup --------------------------------------------------------
+    master_stats = []
+    for tname, label, href in (
+        ("item", "Item", "/items"),
+        ("customer", "Customer", "/customers"),
+        ("vendor", "Vendor", "/vendors"),
+        ("bank_account", "Rekening bank", "/setup/bank-accounts"),
+    ):
+        t = await get_table(tname)
+        master_stats.append(stat(f"{label} aktif", await count_of(t, t.c.status_data == 1), href))
+    if role == "admin":
+        users_n = await session.scalar(
+            select(func.count()).select_from(RemakeUsers)
+            .where(RemakeUsers.id_kantor == kantor, RemakeUsers.id_cabang == cabang)
+        ) or 0
+        master_stats.append(stat("Pengguna", users_n, "/setup/users"))
+    add("masters", "Master Data", master_stats)
+
+    sg_ = await get_table("setup_gl_master")
+    coa_n = await session.scalar(
+        select(func.count()).select_from(sg_)
+        .where(sg_.c.id_kantor == kantor, sg_.c.status_data == 1)
+    ) or 0
+    setup_stats = []
+    for tname, label, href in (
+        ("setup_warehouse", "Gudang", "/setup/warehouses"),
+        ("setup_department", "Departemen", "/setup/departments"),
+    ):
+        t = await get_table(tname)
+        setup_stats.append(stat(label, await count_of(t, t.c.status_data == 1), href))
+    setup_stats.append(stat("Akun COA", coa_n, "/setup/gl-accounts"))
+    emp = await get_table("setup_employee")
+    setup_stats.append(stat("Karyawan", await count_of(emp, emp.c.status_data == 1), "/setup/employees"))
+    add("setup", "Setup / Referensi", setup_stats)
 
     return {
         "id_kantor": kantor,
         "id_cabang": cabang,
-        "counts": counts,
-        "unapproved": unapproved,
-        "total_stock_value": total or 0.0,
+        "role": role,
+        "levels": levels,
+        "today": today.isoformat(),
+        "sections": sections,
     }
 
 

@@ -70,12 +70,40 @@
   rentang SEPANJANG sama yang bersebelahan (meta.prev_from/prev_to) — 2026-01-01..11-30
   membandingkan 2025-02-01..12-31; pakai from=2026-01-01 to=2026-12-31 utk bandingkan
   TAHUN PENUH 2025 persis. Neraca `compare=year` = saldo per 31 Des tahun sebelumnya ✓. Handler call-site sudah async semua, tinggal await.
+**Dashboard role-aware (sesi 13, 2026-11-12, permintaan user):**
+- Frontend lama ternyata TIDAK punya dashboard berfungsi — `Pages/Dashboard.aspx`
+  cangkang kosong (markup + Page_Load kosong), redirect login di-comment, file
+  `dashboard*.html` cuma demo theme Metronic. Jadi tidak ada parity untuk dijaga.
+- `GET /api/dashboard` ditulis ulang: BUKAN payload global — sekarang per-section
+  berdasar RBAC pemanggil (`load_levels`; admin = semua level 3). Respons:
+  `{role, levels, today, sections:[{module,title,level,stats:[{label,value,href,money}],table?}]}`.
+  Isi per modul: sales (penjualan bulan ini, piutang belum lunas + jumlah invoice,
+  5 hitungan "belum diotorisasi" → link halaman), purchase (mirror, tipe 2),
+  inventory (nilai stok [tetap latest item_opening_balance], item punya kartu stok,
+  order/transfer/adjustment pending), journal (jurnal & mutasi bulan ini, pembayaran
+  belum otorisasi, tabel 5 entri paket master_transaksi terbaru), assets (aset aktif,
+  perolehan, nilai buku, pending), reports (total aset s/d hari ini, laba bulan ini,
+  laba berjalan belum ditutup — semua pakai `_coa_accounts`+`_signed_balances`,
+  angka SAMA dgn halaman Neraca/Laba Rugi), masters (count item/customer/vendor/
+  rekening + Pengguna utk admin), setup (gudang/departemen/COA/karyawan).
+  Section hanya dikirim kalau level>=1 modul tsb. `count_of` guard tabel per-kantor
+  (setup_department/employee tanpa id_cabang — ikut pola `"id_cabang" in tbl.c` setup.py).
+- FE `page.tsx` ditulis ulang dari renderer generik (dulu cuma render field numerik
+  top-level → "cuma nampilin stock" + kartu IDKantor/IDCabang) jadi section cards:
+  tile clickable (Link), angka uang `Rp` id-ID + negatif merah, badge level akses
+  (Lihat saja / Simpan & hapus / Bisa otorisasi), tabel entri jurnal, empty state
+  "hubungi administrator" utk user tanpa akses. Header tanggal id-ID.
+- Verifikasi: py_compile + tsc bersih; stack up; curl admin → 8 section; user
+  granted inventory/journal=read + sales=write → HANYA 3 section (level 1/1/2);
+  user tanpa grant → sections=[]; FE / 200. Tester `rbac_*_test` dihapus fisik
+  (psql: 3 access rows, 2 users). NB: container DB = `median-db` (bukan `median`).
+
 Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
 smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),
 grant masters=read → GET items OK / POST items 403, sales=write → authorize 403
 (butuh authorize), closing/unpost 403, io export masters 200, `/auth/access` 404 user
 hantu + 422 level "root", admin tak terpengaruh. Tester + rows dihapus fisik (psql).
-Catatan ops: DB container namanya **median** (user median_app) — psql:
+Catatan ops: DB container namanya **median-db** (user median_app) — psql:
 `docker compose exec -T db psql -U median_app -d median`. Sesi 8/9/10 ternyata SUDAH
 ter-commit di `c342e29` (judul "BELUM DI-COMMIT" di bawah sudah tidak berlaku).
 
