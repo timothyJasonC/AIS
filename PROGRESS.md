@@ -1,10 +1,59 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-10 (Tahap 1 + PG17 + laporan Odoo + export PDF/Excel + UI polish
-> sesi 5/6 + sesi 7: prefill edit fix + halaman detail record ala Odoo (slug id)).
+> Status terakhir: 2026-11-11 (sesi 11: layar setup master yang ketinggalan + Item Order +
+> tombol Batal Otorisasi + pickers valuta/negara/dati2 + **RBAC akses modul per user ala Odoo**).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-10 sesi 7
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-11 sesi 11
+
+**Gap parity legacy ditutup (4 commit) + RBAC (1 commit):**
+- **Layar setup master** yang cuma punya BE: Item Category, Working Area, Payment Terms,
+  Employee, **Employee Type** (entity BARU `register_setup("/setup/employee-types")` +
+  list_cols employees) — 5 halaman `EntityCrudPage` baru + entri sidebar.
+- **Item Order** (`/inventory/orders`): halaman DocPage baru; `tipe_permintaan` =
+  kamus ref **00021**; DocSpec orders dapat list_cols eksplisit. Transfer lama sudah
+  punya dropdown IDItemOrder → rantai order→transfer tersambung.
+- **Batal Otorisasi**: tombol di DocPage (dokumen) & EntityCrudPage (master) — BE toggle
+  status=0 sudah ada sejak sesi 10 (invoice ikut void jurnal JINV/PINV), FE yang belum
+  expose. Ini BUKAN RBAC; ini unlock legacy (dokumen terotorisasi menolak edit/hapus).
+- **Dropdown valuta/negara/dati2** (user minta): tabel global `ref_valuta` 241,
+  `ref_negara` 242, `ref_dati2` 539 diekstrak dari backup 2023 → `core/ref_lokasi.py`
+  → bootstrap `_seed_ref_lokasi` (insert hanya saat tabel kosong; kode char di-zeropad).
+  Endpoint BARU `GET /setup/lookups?name=valuta|negara|dati2&q1=` (kontrak SearchSelect).
+  Dipakai di customers (currency, billing/delivery area+country), vendors (dati2, negara,
+  currency), branches, warehouses, bank-accounts (valuta), employees (dati2, negara).
+  Employee types default (Technisian/Kurir/Koki) ikut ke-seed per kantor kosong.
+- **RBAC akses modul (permintaan user, ala Odoo):** tabel app `remake_access
+  (username, module, level)` — TANPA row = tanpa akses; tangga linear
+  **read < write < authorize**; `role=admin` bypass (merangkap anti-lockout guard).
+  8 modul: masters, sales, purchase, inventory, assets, journal (=jurnal+transaksi+
+  pembayaran+recon+cashbook), reports, setup. `core/access.py` = satu-satunya peta
+  path→module; BE middleware di `main.py` (GET=read, POST/PUT/DELETE=write,
+  `*/authorize` + `*closing*`=authorize); `/api/io/*` exempt dari middleware → guard
+  per-ENTITY di io.py (export=read, import=write, re-check di commit); endpoint
+  `GET /auth/permissions` (diri sendiri) + `GET/PUT /auth/access` (admin only,
+  replace-semantics, validasi modul/level + user harus ada).
+  FE: `fe/lib/access.ts` (mirror FIRST_SEGMENT; cache 1 fetch per sesi,
+  `useModuleLevel(apiPath)`); sidebar menyembunyikan item tanpa akses read (grup ikut
+  hilang kalau kosong; Users khusus admin); EntityCrudPage/DocPage gate tombol
+  (write utk tambah/edit/hapus/import, authorize utk otorisasi/batal; level 0 →
+  kartu "tidak punya akses") — kosmetik, middleware yang jadi penjaga sejati.
+  Halaman Users: dialog editor hak akses per modul (admin = tanpa batas, di-disable).
+  Halaman kustom (journal/payments/recon/assets/cashbook/TB/2 laporan) BELUM meng-gate
+  tombol internalnya — sidebar sudah hidden + API 403, cukup utk pass 1.
+  Login FE tidak lagi pre-fill admin/admin123.
+Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
+smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),
+grant masters=read → GET items OK / POST items 403, sales=write → authorize 403
+(butuh authorize), closing/unpost 403, io export masters 200, `/auth/access` 404 user
+hantu + 422 level "root", admin tak terpengaruh. Tester + rows dihapus fisik (psql).
+Catatan ops: DB container namanya **median** (user median_app) — psql:
+`docker compose exec -T db psql -U median_app -d median`. Sesi 8/9/10 ternyata SUDAH
+ter-commit di `c342e29` (judul "BELUM DI-COMMIT" di bawah sudah tidak berlaku).
+
+_(sesi 7 di bawah tetap berlaku sebagai riwayat — cari "sesi 7")_
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-10 sesi 7
 
 **Prefill edit bener (bug user: "field default value ga masuk"):** akar = kunci form
 PascalCase legacy nggak selalu = nama kolom snake_case. Dulu FE nebak doank
@@ -94,19 +143,26 @@ Token smoke: `/tmp/pgtok` (admin/admin123). Reload schema dari nol:
   pas expand. JANGAN pasang `lg:hidden` di wrapper itu (ada komentar warning di kode).
 - fe image rebuilt; smoke: top5/q1=beras/gl kas/resolve-by-value semua pass, 5 route 200.
 
-Sisa kerja = **polish Tahap 2**, bukan blocker:
-1. Klik-uji manual FE di browser (laporan + semua perubahan sesi 5/6: drawer/rail, DatePicker,
-   SearchSelect, pagination — baru diuji API/curl+build).
-2. Tombol "Batal Otorisasi" sebelum delete di DocPage (§5).
-3. UI other-fees — endpoint BE sudah ada (`/sales|purchase/orders/{id}/other-fees`,
-   keys GlAccount/GlAccountName/Price), DocPage belum expose UI-nya.
-4. Halaman **Item Order** (menu legacy ada; BE `/inventory/orders` lengkap; FE belum).
-5. Dropdown currency/negara/dati2 masih free-text; select GL `NormalBalance`
-   menyimpan D/C tapi sumber options ref 00006 (1/2) → prefill kosong (§5).
-6. Modul posting GL otomatis (isi `master_transaksi` dari dokumen) — out of scope Tahap 1;
-   jurnal manual via seed_demo (form jurnal umum belum ada).
-7. Laba Tahun Berjalan belum pernah ditutup ke 3102 (modul closing belum ada) —
-   plug Odoo-style sudah menutupi di neraca.
+Sisa kerja = **polish Tahap 2**, bukan blocker (list sesi 11 — core-nya makin tipis):
+1. Klik-uji manual FE di browser (semua perubahan sesi 5–11: drawer/rail, DatePicker,
+   SearchSelect, pagination, layar baru sesi 11, filter menu RBAC — baru diuji API/curl+build).
+2. UI other-fees — endpoint BE sudah ada (`/sales|purchase/orders/{id}/other-fees`,
+   keys GlAccount/GlAccountName/Price), DocPage belum expose UI-nya. **Ditunda user 2026-11-11**
+   (dianggap tidak penting sekarang).
+3. Select GL `NormalBalance` menyimpan D/C tapi sumber options ref 00006 (1/2) →
+   prefill kosong (§5).
+4. Gate tombol internal halaman kustom (journal/payments/recon/assets/cashbook/TB) via
+   `useModuleLevel` — pass 1 cuma sidebar+middleware.
+5. Modul legacy yang belum ada sama sekali (tabelnya sudah di skema PG; **keputusan
+   prioritas belum taken**): Budget per department (`department_budget`), Department
+   Opening Balance, Item Grouping (`item_grouping`+details), Setup Day-Off
+   (`setup_day_off`), Setup/Transactions master tipe transaksi (`setup_transaksi`),
+   Reverse jurnal proper utk transaksi posted (UI; void via un-authorize sudah ada),
+   Batch Register fixed assets + import/export aset. Utility Backup/DB & Intern Reports
+   legacy: sengaja TIDAK diport (ops pg_dump + laporan remake sudah menggantikan);
+   Account/Register/TFA boilerplate ASP.NET: tidak, cukup reset password via Users.
+6. Kamus referensi (Preferences legacy): CRUD UI custom — **DITOLAK user 2026-11-11**
+   (multi-bahasa tidak perlu); label bisa diedit via SQL/Import kalau perlu.
 
 ## 1. Infrastruktur & Docker
 
@@ -194,6 +250,12 @@ Sisa kerja = **polish Tahap 2**, bukan blocker:
   (semua otorisasi, tertinggal sbg demo chain di DB). Catatan: `other_fees` key = GlAccount/
   GlAccountName/Price; GET list orders/DO/returns kini punya default field1/field2 (`_list_route`).
 - [ ] `closing`/fixed-assets/reports-detail — sengaja di luar scope tahap 1 (pilih core modules)
+  → per sesi 10: assets & closing (trial-balance) SUDAH ada; yang masih legacy-only lihat
+  daftar "Sisa kerja" #5 (budget, day-off, item grouping, setup_transaksi, reverse UI, dst).
+- [x] **2026-11-11 sesi 11: RBAC** — `core/access.py` (8 modul, tangga read/write/authorize,
+  peta path→module tunggal) + middleware di `main.py` + guard per-entity di `io.py` +
+  `GET /auth/permissions` & `GET/PUT /auth/access`; tabel app `remake_access`
+  (DDL idempoten di seed bootstrap). `role=admin` bypass + Users tetap admin-only.
 
 ## 3. Frontend (Next.js) — `fe/`
 
@@ -268,6 +330,12 @@ Sisa kerja = **polish Tahap 2**, bukan blocker:
       `TaxDocument` (bukan TaxDocumentNo) + header IDReferenceForm/ReferenceFormType ditambahkan.
 - [x] Fix prefill GL edit: `dataKey account_no` + field read-only `RegNumber` (SP update keyed reg_no)
 - [x] `/transactions` page cocok 100% dgn reports.py anyar (param from/to/type, kolom view)
+- [x] **2026-11-11 sesi 11: layar parity** — /setup/item-categories, /setup/working-areas,
+  /setup/terms, /setup/employees, /setup/employee-types (entity BE baru), /inventory/orders
+  (Item Order; combo ref 00021) + entri sidebar.
+- [x] **2026-11-11 sesi 11: RBAC** — filter menu sidebar + gate tombol CRUD/Doc via
+  `lib/access.ts` (mirror `core/access.py`); editor hak akses per modul di /setup/users;
+  pickers valuta/negara/dati2 (`/setup/lookups`) di 6 halaman master.
 - [x] **2026-11-08: `/reports/balance-sheet` & `/reports/profit-loss`** (ala report Odoo) —
   `components/report.tsx` (ReportSheet kertas putih + header PT,
   AccountTable grup COA collapsible + indent level + angka mono rata kanan, SummaryLine
@@ -285,9 +353,11 @@ DB dev lama (era MariaDB + seed backup 2023 + data uji SP) sudah DIBUANG bersama
 lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API:
 
 - [x] **Bootstrap otomatis saat BE start** (`core/seed.py`, idempoten): remake_users +
-  admin/admin123, baris setup_kantor, jendela `system_date` EOM/EOD/EOY bulan berjalan,
-  **COA default 23 akun** (`DEFAULT_COA` setup_gl_master — hanya bila kantor kosong total;
-  import COA sendiri tidak pernah kesenggol), label ref_umum_detil 00001/00002/00024
+  **remake_access** (RBAC) + admin/admin123, baris setup_kantor, jendela `system_date`
+  EOM/EOD/EOY bulan berjalan, **COA default 23 akun** (`DEFAULT_COA` setup_gl_master —
+  hanya bila kantor kosong total; import COA sendiri tidak pernah kesenggol), label
+  ref_umum_detil + **ref_valuta 241 / ref_negara 242 / ref_dati2 539** (`ref_lokasi.py`,
+  hanya seed saat tabel kosong) + tipe karyawan default legacy per kantor kosong
 - [x] **Demo acak opsional**: `docker compose exec -T be python -m app.scripts.seed_demo`
   (random seed=7, repeatable): setup units/dept/wh/tax/terms, 2 customer + 2 vendor + items,
   8 rantai Q→SO→DO→INV + return + 1 rantai purchase (±35 dokumen otorisasi), transfer/
@@ -348,7 +418,7 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   q1=00003→1, page_size=500→422), dekorasi row tetap utuh (customer_name, so_total_price
   DO=grand_total SO, resolve-by-value SearchSelect), dropdown AllAktif terisi setelah
   row setup di-authorisasi, 5 route FE 200
-- [x] **2026-11-10 sesi 8: halaman Jurnal Umum (BELUM DI-COMMIT, sesuai request)** —
+- [x] **2026-11-10 sesi 8: halaman Jurnal Umum (COMMITTED di c342e29)** —
   `be/app/routers/journal.py`: GET /journal (desc, filter from/to/kode/q, page, total D/K per
   halaman + nama akun), GET /journal/codes, POST /journal (baris balance acc_debit↔acc_credit,
   paket MJE-nnnnn dari counter ref_sys MJEN, validasi akun leaf/tidak sama/nominal>0, TANPA
@@ -361,7 +431,7 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   +header_status (picker hides akun header). Verifikasi: tsc bersih, entry PKG0007 → 3 kaki
   (Kas→Pendapatan 384.500 + Kas→PPN 42.295 + HPP→Persediaan 249.925, total 676.720 D=K),
   neraca tetap balanced setelah create/delete, void→404, guard delete dokumen → 400.
-- [x] **2026-11-10 sesi 9: Import/Export semua list (BELUM DI-COMMIT)** —
+- [x] **2026-11-10 sesi 9: Import/Export semua list (COMMITTED di c342e29)** —
   `core/registry.py` didaftarkan otomatis oleh register_setup/masters/doc (27 entity).
   `routers/io.py`: GET /io/entities|/io/export|/io/template (sheet Import+Info),
   POST /io/preview (DRY-RUN: header wajib id_col, coerce tipe per kolom xlsx,
@@ -382,7 +452,7 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   insert-only nolak dgn pesan guard), jurnal (identik & PKG0005 skip, akun header
   error, BARU-1 2 kaki 1 entri), export so(8)/coa(23)/jurnal ok, doc import -> 400
   jelas. SEMUA data uji dibalik (item, COA, jurnal) — DB dev identik sebelum uji.
-- [x] **2026-11-10 sesi 10: Pembayaran, Recon, Buku Kas/Bank, Aset Tetap+Penyusutan, Neraca Saldo & Jurnal Penutup (BELUM DI-COMMIT)** —
+- [x] **2026-11-10 sesi 10: Pembayaran, Recon, Buku Kas/Bank, Aset Tetap+Penyusutan, Neraca Saldo & Jurnal Penutup (COMMITTED di c342e29)** —
   Fondasi posting: `core/posting.py` (post_pairs/next_package/void_legs via counter
   ref_sys), `doc_crud authorize hook` → invoice di-authorize memposting JINV/PINV
   otomatis (JIV-/PIV-nnnnn, idempotent; un-authorize membatalkan kaki via void_legs) —
