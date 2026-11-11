@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ShieldOff, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { fieldCol } from "@/lib/keymap";
@@ -344,11 +344,12 @@ export function EntityCrudPage({
     }
   }
 
-  async function authorize(row: any) {
+  async function authorize(row: any, status: 0 | 1 = 1) {
     const id = row[idParam.toLowerCase()] ?? row[spKeyToCol(idParam)] ?? row[idParam];
+    if (status === 0 && !confirm(`Batalkan otorisasi ${id}?`)) return;
     try {
-      await api(`${apiPath}/${id}/authorize`, { method: "POST", body: { status: 1 } });
-      setNotice("Terautorisasi.");
+      const res = await api(`${apiPath}/${id}/authorize`, { method: "POST", body: { status } });
+      setNotice(res?.message || (status === 1 ? "Terautorisasi." : "Otorisasi dibatalkan."));
       await load();
     } catch (e: any) {
       setError(e.message);
@@ -448,8 +449,13 @@ export function EntityCrudPage({
                 </td>
                 <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
                   {canAuthorize && Number(row.status_otorisasi ?? 0) === 0 && (
-                    <Button size="sm" variant="secondary" onClick={() => authorize(row)}>
+                    <Button size="sm" variant="secondary" onClick={() => authorize(row, 1)}>
                       <BadgeCheck size={13} className="inline -mt-0.5 mr-1" /> Otorisasi
+                    </Button>
+                  )}
+                  {canAuthorize && Number(row.status_otorisasi ?? 0) === 1 && (
+                    <Button size="sm" variant="ghost" title="Batal Otorisasi" onClick={() => authorize(row, 0)}>
+                      <ShieldOff size={13} className="inline -mt-0.5 text-amber-600" />
                     </Button>
                   )}
                   {canUpdate && (

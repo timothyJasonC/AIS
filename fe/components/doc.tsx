@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ArrowLeft } from "lucide-react";
+import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ShieldOff, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { ColumnDef, FieldDef, FormRenderer, ListPagination, spKeyToCol } from "@/components/crud";
@@ -216,11 +216,22 @@ export function DocPage({
     }
   }
 
-  async function authorize() {
+  async function authorize(status: 0 | 1 = 1) {
+    if (status === 0 &&
+        !confirm(`Batalkan otorisasi ${title} ${docId(selected)}? Dokumen terbuka lagi untuk diedit${/invoices?$/.test(apiPath) ? " dan jurnal GL otomatisnya dibatalkan" : ""}.`)) {
+      return;
+    }
     try {
-      await api(`${apiPath}/${docId(selected)}/authorize`, { method: "POST", body: { status: 1 } });
-      setNotice("Dokumen diautorisasi.");
-      setSelected(null);
+      const res = await api(`${apiPath}/${docId(selected)}/authorize`, { method: "POST", body: { status } });
+      if (status === 1) {
+        setNotice(res?.message || "Dokumen diautorisasi.");
+        setSelected(null);
+      } else {
+        // stay on the record so the (now editable) form is immediately usable
+        setNotice(res?.message || "Otorisasi dibatalkan.");
+        const full = await fetchHeader(docId(selected));
+        setSelected(full ?? selected);
+      }
       await load();
     } catch (e: any) {
       setError(e.message);
@@ -255,8 +266,15 @@ export function DocPage({
           </div>
           <div className="space-x-2">
             {canAuthorize && Number(selected.status_otorisasi ?? 0) === 0 && (
-              <Button onClick={authorize}>
+              <Button onClick={() => authorize(1)}>
                 <BadgeCheck size={15} className="inline -mt-0.5 mr-1" /> Otorisasi
+              </Button>
+            )}
+            {canAuthorize && Number(selected.status_otorisasi ?? 0) === 1 && (
+              // legacy lock: authorized docs reject edit/detail/delete — the way
+              // in is un-authorizing first (invoices also void their auto GL)
+              <Button variant="secondary" onClick={() => authorize(0)}>
+                <ShieldOff size={15} className="inline -mt-0.5 mr-1" /> Batal Otorisasi
               </Button>
             )}
             <Button variant="danger" onClick={remove}>
