@@ -63,7 +63,13 @@
   Info sheet template xlsx ikut memberi tau. Contoh uji:
   `backup/contoh_import_opening_balance.csv` (paket OB-0001, 7 kaki saldo awal pake akun
   COA demo; preview curl: 7 insert 0 error — TIDAK di-commit ke DB dev). Paket `OB-` bisa
-  dihapus via halaman Jurnal (guard DELETE JU/OB/MJE). Handler call-site sudah async semua, tinggal await.
+  dihapus via halaman Jurnal (guard DELETE JU/OB/MJE).
+  Tambahan: `backup/contoh_import_jurnal_2025.csv` (24 baris P&L 2025: penjualan 647jt,
+  HPP 388jt, gaji 180jt, opex 32jt; marker `| cmp25` di keterangan utk bersih-in SQL).
+  Teruji E2E (import->laporan->delete fisik): semantics `compare=previous` P&L =
+  rentang SEPANJANG sama yang bersebelahan (meta.prev_from/prev_to) — 2026-01-01..11-30
+  membandingkan 2025-02-01..12-31; pakai from=2026-01-01 to=2026-12-31 utk bandingkan
+  TAHUN PENUH 2025 persis. Neraca `compare=year` = saldo per 31 Des tahun sebelumnya ✓. Handler call-site sudah async semua, tinggal await.
 Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
 smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),
 grant masters=read → GET items OK / POST items 403, sales=write → authorize 403
