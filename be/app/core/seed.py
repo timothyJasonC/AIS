@@ -24,6 +24,7 @@ from .config import settings
 from .db import get_session_factory
 from .metadata import get_table
 from .models import RefUmumDetil, RemakeUsers
+from .ref_lokasi import REF_DATI2_ROWS, REF_NEGARA_ROWS, REF_VALUTA_ROWS
 from .ref_master import REF_DETAIL_ROWS
 from .security import hash_password
 
@@ -107,6 +108,8 @@ async def seed() -> None:
         await _seed_coa(session, {o.id_kantor for o in offices})
         await _seed_ref_labels(session)
         await _seed_ref_penempatan(session)
+        await _seed_ref_lokasi(session)
+        await _seed_employee_types(session, {o.id_kantor for o in offices})
         await session.commit()
 
 
@@ -228,3 +231,50 @@ async def _seed_ref_penempatan(session) -> None:
             "Nomor": nomor, "Kode": kode, "Keterangan": ket,
             "Update_Date": dt.datetime(2017, 1, 1), "Versi": "1.00",
         }))
+
+
+async def _seed_ref_lokasi(session) -> None:
+    """Global standalone lookup tables the legacy app shipped prepopulated:
+    ref_valuta (241 currencies), ref_negara (242 countries), ref_dati2 (539
+    Indonesian region codes). Rows live in core/ref_lokasi.py (extracted from
+    the 2023 backup); each table is seeded whole only while empty, so edits
+    (renamed labels) are never overwritten."""
+    wanted = [
+        ("ref_valuta", REF_VALUTA_ROWS, ("Kode", "Keterangan")),
+        ("ref_negara", REF_NEGARA_ROWS, ("Kode", "Keterangan")),
+        ("ref_dati2", REF_DATI2_ROWS, ("Kode", "Kode_Dati1", "Keterangan", "Digit_Kodepos")),
+    ]
+    for table, rows, cols in wanted:
+        tbl = await get_table(table)
+        if await session.scalar(select(func.count()).select_from(tbl)):
+            continue
+        for nomor, vals in enumerate(rows, start=1):
+            row = dict(zip(cols, vals))
+            row["Nomor"] = nomor
+            row["Update_Date"] = dt.datetime(2017, 1, 1)
+            row["Versi"] = "1.00"
+            await session.execute(insert(tbl).values(row))
+
+
+async def _seed_employee_types(session, kantor_codes) -> None:
+    """setup_employee_type rows the legacy demo DB had (Technisian/Kurir/Koki)
+    — only for kantor that have none, authorized so the Employee picker sees
+    them right away."""
+    st = await get_table("setup_employee_type")
+    legacy = [
+        ("00001", "Technisian", "Teknisi"),
+        ("00002", "Kurir", ""),
+        ("00003", "Koki", "tukang masak"),
+    ]
+    for kantor in kantor_codes:
+        found = await session.scalar(
+            select(func.count()).select_from(st).where(st.c.id_kantor == kantor)
+        )
+        if found:
+            continue
+        for id_type, ket, desk in legacy:
+            await session.execute(insert(st).values(
+                id_kantor=kantor, id_type=id_type, keterangan=ket, deskripsi=desk,
+                status_otorisasi=1, status_data=1,
+                create_date=dt.datetime.now(), create_user="system",
+            ))
