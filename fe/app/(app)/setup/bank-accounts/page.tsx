@@ -46,7 +46,8 @@ export default function BankAccountsPage() {
         { key: "NomorRekening", label: "No. Rekening", required: true, half: true },
         { key: "NamaPemilik", label: "Nama Pemilik", required: true, half: true },
         { key: "JenisPenempatan", label: "Jenis Penempatan", type: "select", options: PENEMPATAN, half: true },
-        { key: "Valuta", label: "Valuta (IDR/USD/…)", half: true },
+        { key: "Valuta", label: "Valuta", type: "select", half: true,
+          optionsFrom: { path: "/setup/lookups", value: "kode", label: "keterangan", query: { name: "valuta" } } },
         { key: "SaldoAwal", label: "Saldo Awal", type: "number", half: true },
       ]}
     />
