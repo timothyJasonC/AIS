@@ -8,7 +8,7 @@ import {
   Network, BookOpen, Percent, LogOut, ScrollText, UserCog, Ruler,
   Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
   NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark, Wrench, Layers,
-  ListChecks,
+  ListChecks, CalendarClock, Tags, MapPin, IdCard, UserRoundCog, PackageSearch,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
 import { useEffect, useRef, useState } from "react";
@@ -47,6 +47,7 @@ const NAV = [
   {
     label: "Inventory",
     items: [
+      { label: "Item Order", href: "/inventory/orders", icon: PackageSearch },
       { label: "Item Transfer", href: "/inventory/transfers", icon: Network },
       { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList },
     ],
@@ -80,7 +81,12 @@ const NAV = [
       { label: "Asset Type", href: "/setup/asset-types", icon: Wrench },
       { label: "Fiscal Type", href: "/setup/fiscal-types", icon: Layers },
       { label: "Tax", href: "/setup/taxes", icon: Percent },
+      { label: "Payment Terms", href: "/setup/terms", icon: CalendarClock },
       { label: "Item Unit", href: "/setup/item-units", icon: Ruler },
+      { label: "Item Category", href: "/setup/item-categories", icon: Tags },
+      { label: "Working Area", href: "/setup/working-areas", icon: MapPin },
+      { label: "Employee", href: "/setup/employees", icon: IdCard },
+      { label: "Employee Type", href: "/setup/employee-types", icon: UserRoundCog },
       { label: "Users", href: "/setup/users", icon: UserCog },
     ],
   },

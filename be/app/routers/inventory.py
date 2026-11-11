@@ -44,6 +44,9 @@ register_doc(router, "/inventory/orders", DocSpec(
     date_col="item_order_date", title="Item Order",
     details_table="item_order_details", id_warehouse="id_warehouse",
     required=("id_warehouse", "tipe_permintaan"),
+    # tipe_permintaan = ref_umum_detil 00021 ("1" Purchase Item, "2" Sent Item)
+    list_cols=("id_item_order", "item_order_date", "id_warehouse", "tipe_permintaan",
+               "status_aktif", "status_otorisasi"),
 ))
 
 
