@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ShieldOff, ShieldX, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
+import { confirmAction } from "@/components/confirm";
 import { Button, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { ColumnDef, FieldDef, FormRenderer, ListPagination, spKeyToCol } from "@/components/crud";
 import { IoButtons } from "@/components/io";
@@ -219,7 +220,7 @@ export function DocPage({
   }
 
   async function clearDetails() {
-    if (!confirm("Hapus SEMUA detail dokumen ini?")) return;
+    if (!(await confirmAction({ title: "Kosongkan Detail", message: "Hapus SEMUA baris detail dokumen ini?", confirmLabel: "Kosongkan Detail", danger: true }))) return;
     try {
       await api(`${apiPath}/${docId(selected)}/details`, { method: "DELETE" });
       setNotice("Detail dikosongkan.");
@@ -231,7 +232,13 @@ export function DocPage({
 
   async function authorize(status: 0 | 1 = 1) {
     if (status === 0 &&
-        !confirm(`Batalkan otorisasi ${title} ${docId(selected)}? Dokumen terbuka lagi untuk diedit${/invoices?$/.test(apiPath) ? " dan jurnal GL otomatisnya dibatalkan" : ""}.`)) {
+        !(await confirmAction({
+          title: "Batal Otorisasi",
+          message: `Batalkan otorisasi ${title} ${docId(selected)}?\nDokumen terbuka lagi untuk diedit` +
+            (/invoices?$/.test(apiPath) ? " dan jurnal GL otomatisnya ikut dibatalkan." : "."),
+          confirmLabel: "Batal Otorisasi",
+          danger: true,
+        }))) {
       return;
     }
     try {
@@ -252,7 +259,7 @@ export function DocPage({
   }
 
   async function remove() {
-    if (!confirm("Hapus dokumen ini?")) return;
+    if (!(await confirmAction({ title: "Hapus Dokumen", message: `Hapus dokumen ${title} ${docId(selected)}?`, confirmLabel: "Hapus Dokumen", danger: true }))) return;
     try {
       await api(`${apiPath}/${docId(selected)}`, { method: "DELETE" });
       setNotice("Dokumen dihapus.");

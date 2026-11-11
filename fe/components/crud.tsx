@@ -5,6 +5,7 @@ import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ShieldOff, ShieldX
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
+import { confirmAction } from "@/components/confirm";
 import { fieldCol } from "@/lib/keymap";
 import { recordHref } from "@/lib/slug";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
@@ -352,7 +353,7 @@ export function EntityCrudPage({
 
   async function remove(row: any) {
     const id = row[idParam.toLowerCase()] ?? row[spKeyToCol(idParam)] ?? row[idParam];
-    if (!confirm(`Hapus ${id}?`)) return;
+    if (!(await confirmAction({ title: "Hapus Data", message: `Hapus ${id}?`, confirmLabel: "Hapus", danger: true }))) return;
     try {
       await api(`${apiPath}/${id}`, { method: "DELETE" });
       setNotice("Terhapus.");
@@ -364,7 +365,7 @@ export function EntityCrudPage({
 
   async function authorize(row: any, status: 0 | 1 = 1) {
     const id = row[idParam.toLowerCase()] ?? row[spKeyToCol(idParam)] ?? row[idParam];
-    if (status === 0 && !confirm(`Batalkan otorisasi ${id}?`)) return;
+    if (status === 0 && !(await confirmAction({ title: "Batal Otorisasi", message: `Batalkan otorisasi ${id}?\nData kembali bisa diedit dan dihapus.`, confirmLabel: "Batal Otorisasi", danger: true }))) return;
     try {
       const res = await api(`${apiPath}/${id}/authorize`, { method: "POST", body: { status } });
       setNotice(res?.message || (status === 1 ? "Terautorisasi." : "Otorisasi dibatalkan."));

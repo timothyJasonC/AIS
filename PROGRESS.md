@@ -42,6 +42,12 @@
   Halaman kustom (journal/payments/recon/assets/cashbook/TB/2 laporan) BELUM meng-gate
   tombol internalnya — sidebar sudah hidden + API 403, cukup utk pass 1.
   Login FE tidak lagi pre-fill admin/admin123.
+- **Konfirmasi in-app (feedback user — screenshot popup browser jelek):** `window.confirm`
+  DIHAPUS dari seluruh app (14 titik: crud/doc/journal/payments/assets/trial-balance).
+  `components/confirm.tsx`: `<GlobalConfirm/>` (dipasang sekali di (app)/layout) +
+  helper promise `confirmAction({title, message, confirmLabel, danger})` — modal Dialog
+  biasa, aksi destruktif tombol merah, Esc/backdrop = batal. Fallback native kalau
+  provider belum ke-mount. Handler call-site sudah async semua, tinggal await.
 Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
 smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),
 grant masters=read → GET items OK / POST items 403, sales=write → authorize 403

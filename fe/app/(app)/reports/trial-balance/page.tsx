@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BookX, CheckCircle2, Download, Lock, Search } from "lucide-react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
+import { confirmAction } from "@/components/confirm";
 import { SearchSelect } from "@/components/search_select";
 import { Button, DatePicker, Dialog, Field, Input } from "@/components/ui";
 import { money } from "@/components/report";
@@ -141,9 +142,12 @@ function ClosingWizard({
   const unpost = async () => {
     if (!preview?.guard.already_closed) return;
     if (
-      !window.confirm(
-        `Batalkan jurnal penutup tahun ${year} (${preview.guard.package})? Semua barisnya dibatalkan (status_transaksi=0).`
-      )
+      !(await confirmAction({
+        title: "Batal Jurnal Penutup",
+        message: `Batalkan jurnal penutup tahun ${year} (${preview.guard.package})?\nSemua barisnya dibatalkan (status_transaksi=0).`,
+        confirmLabel: "Batalkan Jurnal Penutup",
+        danger: true,
+      }))
     )
       return;
     setBusy("unpost");
@@ -163,9 +167,12 @@ function ClosingWizard({
   const post = async () => {
     if (!preview || preview.guard.already_closed || !preview.rows.length) return;
     if (
-      !window.confirm(
-        `Tutup buku tahun ${year}? Laba/Rugi ${money(preview.laba_rugi)} akan dipindah ke ${retained} melalui jurnal JCL-${year}.`
-      )
+      !(await confirmAction({
+        title: `Tutup Buku ${year}`,
+        message: `Tutup buku tahun ${year}?\nLaba/Rugi ${money(preview.laba_rugi)} akan dipindah ke ${retained} melalui jurnal JCL-${year}.`,
+        confirmLabel: "Tutup Buku",
+        danger: true,
+      }))
     )
       return;
     setBusy("post");

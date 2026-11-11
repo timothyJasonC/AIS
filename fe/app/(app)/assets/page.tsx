@@ -10,6 +10,7 @@
 import { BadgeCheck, BadgeX, Banknote, Pencil, Play, Plus, Search, Trash2, TrendingDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
 import { Badge, Button, DatePicker, Dialog, Field, Input, StatusBadges, formatCell } from "@/components/ui";
@@ -437,7 +438,7 @@ function DepreciationDialog({
 
   const run = async () => {
     if (!preview?.rows.length) return;
-    if (!window.confirm(`Jalankan penyusutan ${month}? ${preview.rows.length} jurnal DEPR akan diposting.`)) return;
+    if (!(await confirmAction({ title: "Jalankan Penyusutan", message: `Jalankan penyusutan untuk ${month}?\n${preview.rows.length} aset akan memosting jurnal DEPR.`, confirmLabel: "Jalankan Penyusutan" }))) return;
     setError("");
     setBusy(true);
     try {
@@ -688,7 +689,7 @@ export default function AssetsPage() {
   };
 
   const remove = async (r: any) => {
-    if (!window.confirm(`Hapus aset ${r.id_fixed_assets} (${r.inventory_name})?`)) return;
+    if (!(await confirmAction({ title: "Hapus Aset", message: `Hapus aset ${r.id_fixed_assets} (${r.inventory_name})?`, confirmLabel: "Hapus", danger: true }))) return;
     try {
       await api(`/assets/${encodeURIComponent(r.id_fixed_assets)}`, { method: "DELETE" });
       setNotice("Aset dihapus (soft delete).");
@@ -699,7 +700,7 @@ export default function AssetsPage() {
   };
 
   const unauthorize = async (r: any) => {
-    if (!window.confirm(`Batalkan otorisasi aset ${r.id_fixed_assets}? Jurnal akuisisi (FAS) akan di-void.`)) return;
+    if (!(await confirmAction({ title: "Batal Otorisasi", message: `Batalkan otorisasi aset ${r.id_fixed_assets}?\nJurnal akuisisi (FAS) akan di-void.`, confirmLabel: "Batal Otorisasi", danger: true }))) return;
     try {
       await api(`/assets/${encodeURIComponent(r.id_fixed_assets)}/authorize`, {
         method: "POST",

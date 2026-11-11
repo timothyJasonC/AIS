@@ -12,6 +12,7 @@
 import { BadgeCheck, Pencil, Plus, RefreshCw, Search, ShieldOff, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
@@ -388,13 +389,20 @@ export default function PaymentsPage() {
   };
 
   const authorize = async (row: any, status: number) => {
-    const yes = status === 1
-      ? window.confirm(
-          `Otorisasi pembayaran ${row.id_advance_payment}? Jurnal kas (JPAY) akan diposting dan total_paid faktur terkait dinaikkan.`
-        )
-      : window.confirm(
-          `Batalkan otorisasi pembayaran ${row.id_advance_payment}? Kaki jurnal JPAY dibatalkan dan total_paid faktur dikurangi kembali.`
-        );
+    const yes = await confirmAction(
+      status === 1
+        ? {
+            title: "Otorisasi Pembayaran",
+            message: `Otorisasi pembayaran ${row.id_advance_payment}?\nJurnal kas (JPAY) akan diposting dan total_paid faktur terkait dinaikkan.`,
+            confirmLabel: "Otorisasi",
+          }
+        : {
+            title: "Batal Otorisasi",
+            message: `Batalkan otorisasi pembayaran ${row.id_advance_payment}?\nKaki jurnal JPAY dibatalkan dan total_paid faktur dikurangi kembali.`,
+            confirmLabel: "Batal Otorisasi",
+            danger: true,
+          }
+    );
     if (!yes) return;
     try {
       await api(`/payments/${encodeURIComponent(row.id_advance_payment)}/authorize`, {
@@ -409,7 +417,7 @@ export default function PaymentsPage() {
   };
 
   const remove = async (row: any) => {
-    if (!window.confirm(`Hapus pembayaran ${row.id_advance_payment}?`)) return;
+    if (!(await confirmAction({ title: "Hapus Pembayaran", message: `Hapus pembayaran ${row.id_advance_payment}?`, confirmLabel: "Hapus", danger: true }))) return;
     try {
       await api(`/payments/${encodeURIComponent(row.id_advance_payment)}`, {
         method: "DELETE",

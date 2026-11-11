@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { getToken } from "@/lib/api";
 import { loadAccess } from "@/lib/access";
+import { GlobalConfirm } from "@/components/confirm";
 import { Sidebar } from "@/components/sidebar";
 import { Menu, SlidersHorizontal, X } from "lucide-react";
 
@@ -56,6 +57,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={closeMobile} />
 
       <main className="max-w-7xl min-w-0 flex-1 p-6 pt-20 lg:pt-6">{children}</main>
+
+      {/* one app-wide confirm modal for every confirmAction() call */}
+      <GlobalConfirm />
     </div>
   );
 }

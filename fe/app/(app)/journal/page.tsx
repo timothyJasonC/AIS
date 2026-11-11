@@ -10,6 +10,7 @@
 import { Download, FileUp, NotebookPen, Plus, Search, Trash2, Wand2, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
+import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { ImportDialog } from "@/components/io";
 import { SearchSelect } from "@/components/search_select";
@@ -413,7 +414,7 @@ export default function JournalPage() {
   }, []);
 
   const remove = async (r: any) => {
-    if (!window.confirm(`Hapus jurnal ${r.no_package} (${r.kode_transaksi})? Baris GL akan dibatalkan.`)) return;
+    if (!(await confirmAction({ title: "Hapus Jurnal", message: `Hapus jurnal ${r.no_package} (${r.kode_transaksi})?\nSemua baris GL-nya akan dibatalkan.`, confirmLabel: "Hapus", danger: true }))) return;
     try {
       await api(`/journal/${encodeURIComponent(r.no_package)}`, {
         method: "DELETE",
@@ -621,7 +622,7 @@ function EntryDetail({
   const remove = async () => {
     const h = entry?.header;
     if (!h) return;
-    if (!window.confirm(`Hapus jurnal ${h.no_package} (${h.kode_transaksi})? Baris GL akan dibatalkan.`)) return;
+    if (!(await confirmAction({ title: "Hapus Jurnal", message: `Hapus jurnal ${h.no_package} (${h.kode_transaksi})?\nSemua baris GL-nya akan dibatalkan.`, confirmLabel: "Hapus", danger: true }))) return;
     try {
       await api(`/journal/${encodeURIComponent(h.no_package)}`, {
         method: "DELETE",
