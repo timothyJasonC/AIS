@@ -47,7 +47,23 @@
   `components/confirm.tsx`: `<GlobalConfirm/>` (dipasang sekali di (app)/layout) +
   helper promise `confirmAction({title, message, confirmLabel, danger})` — modal Dialog
   biasa, aksi destruktif tombol merah, Esc/backdrop = batal. Fallback native kalau
-  provider belum ke-mount. Handler call-site sudah async semua, tinggal await.
+  provider belum ke-mount.
+
+**Tambahan sesi 12 (ops + CSV):**
+- **Folder `../backup/` (di root `~/Documents/median`, DI LUAR git repo)** — 3 script ops +
+  hasil backup pertama `median_backup_20261111_234404.sql` (408 KB, TERUJI: di-load bersih
+  ke DB buangan median_test — 165 tabel, 38 jurnal aktif, lalu DB buangan dibuang lagi).
+  `backup_db.sh` = pg_dump plain --clean --if-exists timestamped; `restore_db.sh [file]` =
+  terminate koneksi → DROP/CREATE DATABASE median → psql -1 satu transaksi (default: backup
+  terbaru, ada konfirmasi y/N); `refresh_db.sh [--demo]` = down -v (volume terbang!) → initdb
+  load `db/pg/schema.sql` → BE bootstrap default → opsional seed_demo, tunggu /api/health.
+- **Import kini terima CSV** selain xlsx: `core/uploadgrid.py` (`read_grid`, utf-8-sig,
+  delimiter disniff dari baris header , ; tab — Excel Indonesia pakai ';') dipakai
+  `/journal/import/preview` + `/io/preview`; FE ImportDialog `accept=".xlsx,.csv"` + hint;
+  Info sheet template xlsx ikut memberi tau. Contoh uji:
+  `backup/contoh_import_opening_balance.csv` (paket OB-0001, 7 kaki saldo awal pake akun
+  COA demo; preview curl: 7 insert 0 error — TIDAK di-commit ke DB dev). Paket `OB-` bisa
+  dihapus via halaman Jurnal (guard DELETE JU/OB/MJE). Handler call-site sudah async semua, tinggal await.
 Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
 smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),
 grant masters=read → GET items OK / POST items 403, sales=write → authorize 403
