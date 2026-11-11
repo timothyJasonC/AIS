@@ -110,7 +110,7 @@ export function ImportDialog({
   };
 
   const validate = async () => {
-    if (!file) return setError("Pilih file Excel (.xlsx) dulu.");
+    if (!file) return setError("Pilih file (.xlsx atau .csv) dulu.");
     if (!insertMode && !updateMode) return setError("Centang minimal satu mode: tambah baru / perbarui.");
     setBusy(true);
     setError("");
@@ -184,7 +184,7 @@ export function ImportDialog({
         <input
           ref={inputRef}
           type="file"
-          accept=".xlsx"
+          accept=".xlsx,.csv"
           className="text-sm"
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
@@ -199,6 +199,10 @@ export function ImportDialog({
           {busy ? "Memproses..." : "Validasi Dulu (belum disimpan)"}
         </Button>
       </div>
+      <p className="text-xs text-slate-400 mb-3 -mt-1">
+        Format .xlsx atau .csv. CSV: pemisah koma atau titik-koma (export Excel Indonesia),
+        baris 1 wajib header kolom.
+      </p>
 
       {preview && (
         <>

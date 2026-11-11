@@ -27,7 +27,7 @@ import time
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Font
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +46,7 @@ from ..core.service import (
     row_to_json,
     update_row,
 )
+from ..core.uploadgrid import read_grid
 from .setup import _list, pre_create
 
 router = APIRouter()
@@ -271,6 +272,9 @@ async def io_template(
             note = "angka polos (tanpa pemisah ribuan)"
         info.append([c, t, "wajib" if c in req else "", note])
     info.append([])
+    info.append([
+        "Upload menerima .xlsx ATAU .csv (pemisah koma atau titik-koma; untuk CSV baris 1 = header kolom).",
+    ])
     info.append(["Isi sheet 'Import'; baris 1 = header kolom, jangan diubah."])
     info.append(["Kolom kosong = tidak diubah (update) / dibiarkan default (tambah baru)."])
     return _resp(wb, f"template_{path.strip('/').replace('/', '_')}.xlsx")
@@ -312,11 +316,9 @@ async def io_preview(
     tbl = await get_table(e["table"])
     content = await file.read()
     try:
-        wb = load_workbook(_io.BytesIO(content), read_only=True, data_only=True)
+        grid = read_grid(file.filename, content)
     except Exception:
-        raise ApiLogicError("file bukan Excel (.xlsx) yang valid")
-    ws = wb[wb.sheetnames[0]]
-    grid = list(ws.iter_rows(values_only=True))
+        raise ApiLogicError("file bukan Excel (.xlsx) atau CSV yang valid")
     if not grid or not grid[0]:
         raise ApiLogicError("sheet pertama kosong / tanpa header")
     header = [str(h).strip() if h is not None else "" for h in grid[0]]

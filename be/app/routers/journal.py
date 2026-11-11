@@ -29,7 +29,7 @@ import time as _time
 from datetime import date, datetime
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Font
 from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +38,7 @@ from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.security import get_current_user
 from ..core.service import ApiLogicError, commit_or_400, ctx, envelope, row_to_json
+from ..core.uploadgrid import read_grid
 from .io import _resp, _sheet, _short_err
 
 router = APIRouter()
@@ -374,6 +375,7 @@ async def journal_import_template(user: dict = Depends(get_current_user)):
     info.append(["kolom", "catatan"])
     for c in info[1]:
         c.font = Font(bold=True)
+    info.append(["format", "upload menerima .xlsx ATAU .csv (pemisah koma / titik-koma); baris 1 = header"])
     for row in [
         ("tanggal_transaksi", "wajib; yyyy-mm-dd"),
         ("kode_transaksi", "opsional (default JU); 1-6 huruf/angka"),
@@ -397,11 +399,9 @@ async def journal_import_preview(
     _, cabang = ctx(user)
     content = await file.read()
     try:
-        wb = load_workbook(_io.BytesIO(content), read_only=True, data_only=True)
+        grid = read_grid(file.filename, content)
     except Exception:
-        raise ApiLogicError("file bukan Excel (.xlsx) yang valid")
-    ws = wb[wb.sheetnames[0]]
-    grid = list(ws.iter_rows(values_only=True))
+        raise ApiLogicError("file bukan Excel (.xlsx) atau CSV yang valid")
     if not grid or not grid[0]:
         raise ApiLogicError("sheet pertama kosong / tanpa header")
     canon, unknown = {}, []
