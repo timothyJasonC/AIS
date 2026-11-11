@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Plus, RefreshCw, Search } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
+import { MODULES } from "@/lib/access";
 import { Badge, Button, Dialog, Field, Input, Select, formatCell } from "@/components/ui";
 
 interface UserRow {
@@ -28,6 +29,44 @@ export default function UsersPage() {
 
   const [resetFor, setResetFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
+
+  // module access editor (Odoo-style ACL; BE gate = middleware + remake_access)
+  const [accessFor, setAccessFor] = useState<UserRow | null>(null);
+  const [accessMap, setAccessMap] = useState<Record<string, string>>({});
+  const [accessLoading, setAccessLoading] = useState(false);
+
+  const openAccess = async (u: UserRow) => {
+    setAccessFor(u);
+    setAccessLoading(true);
+    try {
+      const d = await api(`/auth/access?username=${encodeURIComponent(u.username)}`);
+      setAccessMap(d.access || {});
+    } catch (e: any) {
+      setError(e.message);
+      setAccessMap({});
+    } finally {
+      setAccessLoading(false);
+    }
+  };
+
+  async function saveAccess() {
+    if (!accessFor) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api("/auth/access", {
+        method: "PUT",
+        body: { username: accessFor.username, access: accessMap },
+      });
+      setNotice(`Hak akses user '${accessFor.username}' disimpan.`);
+      setAccessFor(null);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -152,7 +191,10 @@ export default function UsersPage() {
                 <td className="px-3 py-2 font-mono">{r.id_kantor}</td>
                 <td className="px-3 py-2 font-mono">{r.id_cabang}</td>
                 <td className="px-3 py-2">{formatCell(r.created_at)}</td>
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                  <Button size="sm" variant="secondary" onClick={() => openAccess(r)} title="Hak akses modul">
+                    <ShieldCheck size={13} className="inline -mt-0.5 mr-1" /> Akses
+                  </Button>
                   <Button size="sm" variant="secondary" onClick={() => setResetFor(r.username)}>
                     <KeyRound size={13} className="inline -mt-0.5 mr-1" /> Reset Password
                   </Button>
@@ -202,6 +244,64 @@ export default function UsersPage() {
             {busy ? "Menyimpan..." : "Simpan"}
           </Button>
         </div>
+      </Dialog>
+
+      <Dialog open={accessFor !== null} onClose={() => setAccessFor(null)} title={`Hak Akses Modul: ${accessFor?.username ?? ""}`} wide>
+        {accessFor?.role === "admin" ? (
+          <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded p-3">
+            User ini ber-role <b>admin</b> — akses penuh ke semua modul tanpa bisa dibatasi
+            (sekaligus jaminan anti-terkunci: admin tidak pernah kehilangan menu Users).
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-slate-500 mb-3">
+              Tanpa baris = <b>tanpa akses</b>. Tangga hak akses: <b>Lihat saja</b> &lt;{" "}
+              <b>Simpan &amp; hapus</b> &lt; <b>Bisa otorisasi</b> (naik tangga otomatis mencakup
+              tangga di bawahnya). Tutup buku dihitung setingkat otorisasi.
+            </p>
+            {accessLoading && <p className="text-sm text-slate-400 mb-3">Memuat hak akses…</p>}
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200">
+                  <th className="px-2 py-2 font-medium">Modul</th>
+                  <th className="px-2 py-2 font-medium w-48">Hak akses</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MODULES.map((m) => (
+                  <tr key={m.key} className="border-b border-slate-100">
+                    <td className="px-2 py-2">{m.label}</td>
+                    <td className="px-2 py-2">
+                      <Select
+                        value={accessMap[m.key] ?? ""}
+                        onChange={(e) => {
+                          const next = { ...accessMap };
+                          if (e.target.value) next[m.key] = e.target.value;
+                          else delete next[m.key];
+                          setAccessMap(next);
+                        }}
+                        className="py-1.5"
+                      >
+                        <option value="">— tanpa akses —</option>
+                        <option value="read">Lihat saja</option>
+                        <option value="write">Simpan &amp; hapus</option>
+                        <option value="authorize">Bisa otorisasi</option>
+                      </Select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAccessFor(null)}>
+                Batal
+              </Button>
+              <Button onClick={saveAccess} disabled={busy || accessLoading}>
+                {busy ? "Menyimpan..." : "Simpan Hak Akses"}
+              </Button>
+            </div>
+          </>
+        )}
       </Dialog>
 
       <Dialog open={resetFor !== null} onClose={() => setResetFor(null)} title={`Reset Password: ${resetFor ?? ""}`}>

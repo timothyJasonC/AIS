@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ShieldOff, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, RefreshCw, Search, Pencil, Trash2, BadgeCheck, ShieldOff, ShieldX, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { fieldCol } from "@/lib/keymap";
 import { recordHref } from "@/lib/slug";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
@@ -253,7 +254,24 @@ export function EntityCrudPage({
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
+  // module ACL (lib/access mirrors core/access.py): read shows the grid,
+  // write unlocks create/edit/delete/import, authorize unlocks the approval
+  // buttons. Purely cosmetic — the BE middleware answers 403 anyway.
+  const { ready, level, module } = useModuleLevel(apiPath);
+  const blocked = ready && module !== undefined && level === 0;
+  const effCreate = canCreate && level >= 2;
+  const effUpdate = canUpdate && level >= 2;
+  const effDelete = canDelete && level >= 2;
+  const effAuthorize = canAuthorize && level >= 3;
+  const effIo: "both" | "export" | "none" =
+    io === "none" || level < 1 ? "none" : io === "both" && level >= 2 ? "both" : "export";
+
   const load = useCallback(async () => {
+    if (blocked) {
+      setRows([]);
+      setTotal(0);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -266,7 +284,7 @@ export function EntityCrudPage({
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiPath, JSON.stringify(listQuery), search, page, pageSize]);
+  }, [apiPath, JSON.stringify(listQuery), search, page, pageSize, blocked]);
 
   useEffect(() => {
     load();
@@ -366,16 +384,16 @@ export function EntityCrudPage({
           {description && <p className="text-sm text-slate-500">{description}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          {io !== "none" && (
+          {effIo !== "none" && (
             <IoButtons
               apiPath={apiPath}
               label={title}
               query={{ q1: search, ...listQuery }}
-              allowImport={io === "both"}
+              allowImport={effIo === "both"}
               onImported={load}
             />
           )}
-          {canCreate && (
+          {effCreate && (
             <Button onClick={openCreate}>
               <Plus size={16} className="inline -mt-0.5 mr-1" />
               Tambah
@@ -384,6 +402,14 @@ export function EntityCrudPage({
         </div>
       </div>
 
+      {blocked ? (
+        <div className="bg-white rounded-lg border border-slate-200 p-10 text-center text-slate-500">
+          <ShieldX size={28} className="mx-auto mb-3 text-slate-300" />
+          Anda tidak punya akses ke modul ini. Hubungi administrator untuk
+          mendapatkan hak akses (menu Setup &gt; Users).
+        </div>
+      ) : (
+      <>
       <div className="flex gap-2">
         <div className="relative flex-1 max-w-md">
           <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
@@ -448,22 +474,22 @@ export function EntityCrudPage({
                   <StatusBadges row={row} />
                 </td>
                 <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
-                  {canAuthorize && Number(row.status_otorisasi ?? 0) === 0 && (
+                  {effAuthorize && Number(row.status_otorisasi ?? 0) === 0 && (
                     <Button size="sm" variant="secondary" onClick={() => authorize(row, 1)}>
                       <BadgeCheck size={13} className="inline -mt-0.5 mr-1" /> Otorisasi
                     </Button>
                   )}
-                  {canAuthorize && Number(row.status_otorisasi ?? 0) === 1 && (
+                  {effAuthorize && Number(row.status_otorisasi ?? 0) === 1 && (
                     <Button size="sm" variant="ghost" title="Batal Otorisasi" onClick={() => authorize(row, 0)}>
                       <ShieldOff size={13} className="inline -mt-0.5 text-amber-600" />
                     </Button>
                   )}
-                  {canUpdate && (
+                  {effUpdate && (
                     <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
                       <Pencil size={13} className="inline -mt-0.5" />
                     </Button>
                   )}
-                  {canDelete && (
+                  {effDelete && (
                     <Button size="sm" variant="ghost" onClick={() => remove(row)}>
                       <Trash2 size={13} className="inline -mt-0.5 text-red-500" />
                     </Button>
@@ -486,6 +512,8 @@ export function EntityCrudPage({
           setPage(1);
         }}
       />
+      </>
+      )}
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} title={editing ? `Edit ${title}` : `Tambah ${title}`} wide>
         {/* row=editing lets SearchSelect prefills show decorated names from the list row */}

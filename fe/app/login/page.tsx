@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, setSession } from "@/lib/api";
+import { clearAccess } from "@/lib/access";
 import { Button } from "@/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("admin123");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -19,6 +20,7 @@ export default function LoginPage() {
     try {
       const data = await api("/auth/login", { method: "POST", body: { username, password } });
       setSession(data.token, data.user);
+      clearAccess(); // next pages must re-pull THIS user's module access
       router.replace("/");
     } catch (err: any) {
       setError(err.message);

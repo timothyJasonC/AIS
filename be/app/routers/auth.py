@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import select, update
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.access import (MODULE_LABELS, RANK_LABEL, load_levels, set_levels)
 from ..core.config import settings
 from ..core.db import get_session
 from ..core.models import RemakeUsers
@@ -95,6 +96,51 @@ async def create_user(body: dict = Body(...), user: dict = Depends(get_current_u
     except IntegrityError:
         await session.rollback()
         raise HTTPException(status_code=409, detail=f"username '{username}' already exists")
+    return {"ok": True, "username": username}
+
+
+@router.get("/permissions")
+async def permissions(user: dict = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Effective module access for the CALLER (FE uses it to filter the sidebar
+    and hide buttons). Admin gets the full ladder implied by role=admin."""
+    role = user.get("role", "user")
+    if role == "admin":
+        return {"role": role, "access": {m: "authorize" for m in MODULE_LABELS}}
+    levels = await load_levels(session, user["sub"])
+    return {"role": role,
+            "access": {m: RANK_LABEL[lv] for m, lv in levels.items() if lv}}
+
+
+@router.get("/access")
+async def get_access(username: str = Query(..., min_length=1),
+                     user: dict = Depends(get_current_user),
+                     session: AsyncSession = Depends(get_session)):
+    await _require_admin(user)
+    levels = await load_levels(session, username)
+    return {"username": username,
+            "access": {m: RANK_LABEL[lv] for m, lv in levels.items() if lv}}
+
+
+@router.put("/access")
+async def put_access(body: dict = Body(...), user: dict = Depends(get_current_user),
+                     session: AsyncSession = Depends(get_session)):
+    """Replace one user's module access wholesale. Body:
+    {"username": "...", "access": {"sales": "write", "reports": "read", ...}}
+    Modules omitted from the map end up with NO access."""
+    await _require_admin(user)
+    username = str(body.get("username", "")).strip()
+    access = body.get("access") or {}
+    if not isinstance(access, dict):
+        raise HTTPException(status_code=422, detail="access must be an object")
+    if await session.scalar(select(func.count()).select_from(RemakeUsers)
+                            .where(RemakeUsers.username == username)) == 0:
+        raise HTTPException(status_code=404, detail=f"username '{username}' not found")
+    bad = [f"{m}:{l}" for m, l in access.items()
+           if m not in MODULE_LABELS or l not in ("read", "write", "authorize")]
+    if bad:
+        raise HTTPException(status_code=422, detail="modul/level tidak valid: " + ", ".join(bad))
+    await set_levels(session, username, access)
+    await session.commit()
     return {"ok": True, "username": username}
 
 

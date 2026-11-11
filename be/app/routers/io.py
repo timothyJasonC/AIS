@@ -32,6 +32,7 @@ from openpyxl.styles import Font
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.access import RANK_LABEL, can as access_can, load_levels, module_for_api_path
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.registry import IO_REGISTRY
@@ -77,6 +78,23 @@ def _entry(path: str) -> dict:
     if not e:
         raise HTTPException(status_code=404, detail=f"import/export not registered for {path!r}")
     return e
+
+
+async def _io_guard(user: dict, entity_path: str, rank: int, session: AsyncSession) -> None:
+    """/api/io/* is exempt from the path-prefix middleware (the entity is a
+    query/form parameter here), so the module ACL is checked per entity:
+    export=read, import(write)=write."""
+    if user.get("role") == "admin":
+        return
+    module = module_for_api_path(entity_path)
+    if module is None:
+        return
+    levels = await load_levels(session, user.get("sub", ""))
+    if not access_can(levels, module, rank):
+        raise HTTPException(status_code=403, detail=(
+            f"Anda tidak punya akses modul '{module}' "
+            f"(butuh level '{RANK_LABEL[rank]}') untuk operasi import/export ini"
+        ))
 
 
 def _importable_cols(e: dict, tbl) -> list[str]:
@@ -215,6 +233,7 @@ async def io_export(
     session: AsyncSession = Depends(get_session),
 ):
     e = _entry(path)
+    await _io_guard(user, path, 1, session)
     kantor, cabang = ctx(user)
     tbl = await get_table(e["table"])
     cols, rows = await _export_rows(e, tbl, kantor, cabang, q1, session)
@@ -233,6 +252,7 @@ async def io_template(
     e = _entry(path)
     if not e["allow_import"]:
         raise ApiLogicError("entity ini hanya mendukung export")
+    await _io_guard(user, path, 1, session)
     tbl = await get_table(e["table"])
     cols = _importable_cols(e, tbl)
     req = set(_required_cols(e, tbl, cols))
@@ -285,6 +305,7 @@ async def io_preview(
     e = _entry(path)
     if not e["allow_import"]:
         raise ApiLogicError("entity ini hanya mendukung export (punya baris detail)")
+    await _io_guard(user, path, 2, session)
     insert_ok, update_ok = mode_insert == "1", mode_update == "1"
     if not insert_ok and not update_ok:
         raise ApiLogicError("centang minimal satu mode: tambah baru atau perbarui")
@@ -383,6 +404,7 @@ async def io_commit(
     if time.time() - job["created"] > TOKEN_TTL:
         raise ApiLogicError("token validasi kedaluwarsa — jalankan 'Validasi' lagi")
     e = _entry(job["path"])
+    await _io_guard(user, job["path"], 2, session)
     tbl = await get_table(e["table"])
     kantor, cabang = ctx(user)
     results, done = [], {"insert": 0, "update": 0}

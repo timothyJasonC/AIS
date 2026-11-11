@@ -1,12 +1,17 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import jwt as pyjwt
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi.responses import JSONResponse
 
 from sqlalchemy import text
 
+from .core.access import (RANK_LABEL, load_levels, module_for_api_path,
+                          required_rank)
+from .core.access import can as access_can
+from .core.config import settings
 from .core.db import close_engine, get_session_factory, init_engine
 from .core.seed import seed
 from .core.service import ApiLogicError, envelope
@@ -37,6 +42,47 @@ app.add_middleware(
 async def api_logic_error_handler(request, exc: ApiLogicError):
     """Business-rule rejection -> legacy-style envelope, not a bare 500."""
     return JSONResponse(status_code=400, content=envelope(proses=0, message=exc.message))
+
+
+# Paths outside the module ACL: auth carries its own checks (admin gates in
+# auth.py), /api/io resolves the module from the ENTITY parameter inside
+# io.py, and /api/dashboard is an always-safe aggregate.
+_UNGUARDED_API = ("/api/health", "/api/auth", "/api/io", "/api/dashboard")
+
+
+@app.middleware("http")
+async def module_access_guard(request: Request, call_next):
+    """Odoo-style module ACL: no remake_access row = no access; the ladder is
+    read < write < authorize (see core/access.py). role=admin bypasses — that
+    is also the lockout guard, admins can never demote themselves away."""
+    path = request.url.path
+    if not path.startswith("/api/") or path.startswith(_UNGUARDED_API):
+        return await call_next(request)
+    auth = request.headers.get("authorization") or ""
+    if not auth.lower().startswith("bearer "):
+        return await call_next(request)  # the routes' own deps answer 401
+    try:
+        payload = pyjwt.decode(auth[7:], settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except pyjwt.PyJWTError:
+        return await call_next(request)  # invalid/expired -> route deps 401
+    if payload.get("role") == "admin":
+        return await call_next(request)
+    module = module_for_api_path(path)
+    if module is None:
+        return await call_next(request)
+    need = required_rank(request.method, path)
+    factory = await get_session_factory()
+    async with factory() as session:
+        levels = await load_levels(session, payload.get("sub", ""))
+    if access_can(levels, module, need):
+        return await call_next(request)
+    return JSONResponse(
+        status_code=403,
+        content=envelope(proses=0, message=(
+            f"Anda tidak punya akses modul '{module}' "
+            f"(butuh level '{RANK_LABEL[need]}', hubungi admin)"
+        )),
+    )
 
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])

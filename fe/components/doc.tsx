@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ShieldOff, ArrowLeft } from "lucide-react";
+import { Plus, RefreshCw, Search, Trash2, BadgeCheck, ShieldOff, ShieldX, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { Button, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 import { ColumnDef, FieldDef, FormRenderer, ListPagination, spKeyToCol } from "@/components/crud";
 import { IoButtons } from "@/components/io";
@@ -65,7 +66,19 @@ export function DocPage({
   const [details, setDetails] = useState<any[]>([]);
   const [detailValues, setDetailValues] = useState<Record<string, string>>({});
 
+  // module ACL (lib/access mirrors core/access.py) — cosmetic gate; the BE
+  // middleware answers 403 for anything beyond the user's level anyway.
+  const { ready, level, module } = useModuleLevel(apiPath);
+  const blocked = ready && module !== undefined && level === 0;
+  const effWrite = level >= 2;
+  const effAuth = canAuthorize && level >= 3;
+
   const load = useCallback(async () => {
+    if (blocked) {
+      setRows([]);
+      setTotal(0);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -78,7 +91,7 @@ export function DocPage({
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiPath, JSON.stringify(listQuery), search, page, pageSize]);
+  }, [apiPath, JSON.stringify(listQuery), search, page, pageSize, blocked]);
 
   useEffect(() => {
     load();
@@ -265,21 +278,23 @@ export function DocPage({
             <StatusBadges row={selected} />
           </div>
           <div className="space-x-2">
-            {canAuthorize && Number(selected.status_otorisasi ?? 0) === 0 && (
+            {effAuth && Number(selected.status_otorisasi ?? 0) === 0 && (
               <Button onClick={() => authorize(1)}>
                 <BadgeCheck size={15} className="inline -mt-0.5 mr-1" /> Otorisasi
               </Button>
             )}
-            {canAuthorize && Number(selected.status_otorisasi ?? 0) === 1 && (
+            {effAuth && Number(selected.status_otorisasi ?? 0) === 1 && (
               // legacy lock: authorized docs reject edit/detail/delete — the way
               // in is un-authorizing first (invoices also void their auto GL)
               <Button variant="secondary" onClick={() => authorize(0)}>
                 <ShieldOff size={15} className="inline -mt-0.5 mr-1" /> Batal Otorisasi
               </Button>
             )}
-            <Button variant="danger" onClick={remove}>
-              <Trash2 size={15} className="inline -mt-0.5 mr-1" /> Hapus Dokumen
-            </Button>
+            {effWrite && (
+              <Button variant="danger" onClick={remove}>
+                <Trash2 size={15} className="inline -mt-0.5 mr-1" /> Hapus Dokumen
+              </Button>
+            )}
           </div>
         </div>
 
@@ -289,19 +304,23 @@ export function DocPage({
         <div className="bg-white rounded-lg border border-slate-200 p-5">
           <h2 className="font-semibold mb-3">Header</h2>
           <DocForm fields={headerFields} values={values} setValues={setValues} row={selected} />
-          <div className="mt-4 flex justify-end">
-            <Button onClick={saveHeader} disabled={busy}>
-              Simpan Header
-            </Button>
-          </div>
+          {effWrite && (
+            <div className="mt-4 flex justify-end">
+              <Button onClick={saveHeader} disabled={busy}>
+                Simpan Header
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-lg border border-slate-200 p-5">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold">Detail ({details.length} baris)</h2>
-            <Button variant="secondary" size="sm" onClick={clearDetails}>
-              Kosongkan Detail
-            </Button>
+            {effWrite && (
+              <Button variant="secondary" size="sm" onClick={clearDetails}>
+                Kosongkan Detail
+              </Button>
+            )}
           </div>
           {detailColumns.length > 0 && (
             <div className="overflow-x-auto mb-4">
@@ -336,7 +355,7 @@ export function DocPage({
               </table>
             </div>
           )}
-          {detailFields.length > 0 && (
+          {effWrite && detailFields.length > 0 && (
             <>
               <h3 className="text-sm font-semibold text-slate-600 mb-2">Tambah baris detail</h3>
               <DocForm fields={detailFields} values={detailValues} setValues={setDetailValues} />
@@ -362,16 +381,28 @@ export function DocPage({
         <div className="flex flex-wrap gap-2">
           {/* documents are export-only: a flat sheet can't carry header+detail
               lines + posting side effects (BE registry marks them allow_import=false) */}
-          <IoButtons apiPath={apiPath} label={title} query={{ q1: search, ...listQuery }} allowImport={false} onImported={load} />
+          {level >= 1 && (
+            <IoButtons apiPath={apiPath} label={title} query={{ q1: search, ...listQuery }} allowImport={false} onImported={load} />
+          )}
           <Button variant="secondary" onClick={load}>
             <RefreshCw size={14} className={`inline -mt-0.5 mr-1 ${loading ? "animate-spin" : ""}`} /> Muat
           </Button>
-          <Button onClick={openCreate}>
-            <Plus size={16} className="inline -mt-0.5 mr-1" /> Buat Dokumen
-          </Button>
+          {effWrite && (
+            <Button onClick={openCreate}>
+              <Plus size={16} className="inline -mt-0.5 mr-1" /> Buat Dokumen
+            </Button>
+          )}
         </div>
       </div>
 
+      {blocked ? (
+        <div className="bg-white rounded-lg border border-slate-200 p-10 text-center text-slate-500">
+          <ShieldX size={28} className="mx-auto mb-3 text-slate-300" />
+          Anda tidak punya akses ke modul ini. Hubungi administrator untuk
+          mendapatkan hak akses (menu Setup &gt; Users).
+        </div>
+      ) : (
+      <>
       <div className="relative max-w-md">
         <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
         <Input
@@ -436,6 +467,8 @@ export function DocPage({
           setPage(1);
         }}
       />
+      </>
+      )}
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} title={`Buat ${title}`} wide>
         <DocForm fields={headerFields} values={values} setValues={setValues} />

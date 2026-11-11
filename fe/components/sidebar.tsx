@@ -11,83 +11,87 @@ import {
   ListChecks, CalendarClock, Tags, MapPin, IdCard, UserRoundCog, PackageSearch,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
+import { clearAccess, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
 import { useEffect, useRef, useState } from "react";
 
-const NAV = [
+type NavItem = { label: string; href: string; icon: any; mod?: string; onlyAdmin?: boolean };
+type NavSection = { label: string; href?: string; icon?: any; items?: NavItem[] };
+
+const NAV: NavSection[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   {
     label: "Master Data",
     items: [
-      { label: "Item", href: "/items", icon: Package },
-      { label: "Customer", href: "/customers", icon: Users },
-      { label: "Vendor", href: "/vendors", icon: Truck },
-      { label: "Aset Tetap", href: "/assets", icon: Hammer },
+      { label: "Item", href: "/items", icon: Package, mod: "masters" },
+      { label: "Customer", href: "/customers", icon: Users, mod: "masters" },
+      { label: "Vendor", href: "/vendors", icon: Truck, mod: "masters" },
+      { label: "Aset Tetap", href: "/assets", icon: Hammer, mod: "assets" },
     ],
   },
   {
     label: "Penjualan",
     items: [
-      { label: "Sales Quotation", href: "/sales/quotations", icon: FileText },
-      { label: "Sales Order", href: "/sales/orders", icon: FilePlus2 },
-      { label: "Delivery Order", href: "/sales/delivery-orders", icon: Car },
-      { label: "Sales Invoice", href: "/sales/invoices", icon: ShoppingCart },
-      { label: "Sales Return", href: "/sales/returns", icon: Undo2 },
+      { label: "Sales Quotation", href: "/sales/quotations", icon: FileText, mod: "sales" },
+      { label: "Sales Order", href: "/sales/orders", icon: FilePlus2, mod: "sales" },
+      { label: "Delivery Order", href: "/sales/delivery-orders", icon: Car, mod: "sales" },
+      { label: "Sales Invoice", href: "/sales/invoices", icon: ShoppingCart, mod: "sales" },
+      { label: "Sales Return", href: "/sales/returns", icon: Undo2, mod: "sales" },
     ],
   },
   {
     label: "Pembelian",
     items: [
-      { label: "Purchase Quotation", href: "/purchase/quotations", icon: FileText },
-      { label: "Purchase Order", href: "/purchase/orders", icon: FilePlus2 },
-      { label: "Receive Item", href: "/purchase/receive-items", icon: Boxes },
-      { label: "Purchase Invoice", href: "/purchase/invoices", icon: ShoppingCart },
-      { label: "Purchase Return", href: "/purchase/returns", icon: Undo2 },
+      { label: "Purchase Quotation", href: "/purchase/quotations", icon: FileText, mod: "purchase" },
+      { label: "Purchase Order", href: "/purchase/orders", icon: FilePlus2, mod: "purchase" },
+      { label: "Receive Item", href: "/purchase/receive-items", icon: Boxes, mod: "purchase" },
+      { label: "Purchase Invoice", href: "/purchase/invoices", icon: ShoppingCart, mod: "purchase" },
+      { label: "Purchase Return", href: "/purchase/returns", icon: Undo2, mod: "purchase" },
     ],
   },
   {
     label: "Inventory",
     items: [
-      { label: "Item Order", href: "/inventory/orders", icon: PackageSearch },
-      { label: "Item Transfer", href: "/inventory/transfers", icon: Network },
-      { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList },
+      { label: "Item Order", href: "/inventory/orders", icon: PackageSearch, mod: "inventory" },
+      { label: "Item Transfer", href: "/inventory/transfers", icon: Network, mod: "inventory" },
+      { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList, mod: "inventory" },
     ],
   },
   {
     label: "Transaksi",
     items: [
-      { label: "Riwayat Transaksi", href: "/transactions", icon: ScrollText },
-      { label: "Jurnal Umum", href: "/journal", icon: NotebookPen },
-      { label: "Pembayaran", href: "/payments", icon: HandCoins },
-      { label: "Recon Piutang/Utang", href: "/recon", icon: ClipboardCheck },
-      { label: "Buku Kas & Bank", href: "/cashbook", icon: Landmark },
+      { label: "Riwayat Transaksi", href: "/transactions", icon: ScrollText, mod: "journal" },
+      { label: "Jurnal Umum", href: "/journal", icon: NotebookPen, mod: "journal" },
+      { label: "Pembayaran", href: "/payments", icon: HandCoins, mod: "journal" },
+      { label: "Recon Piutang/Utang", href: "/recon", icon: ClipboardCheck, mod: "journal" },
+      { label: "Buku Kas & Bank", href: "/cashbook", icon: Landmark, mod: "journal" },
     ],
   },
   {
     label: "Laporan",
     items: [
-      { label: "Laporan Neraca", href: "/reports/balance-sheet", icon: Scale },
-      { label: "Laba Rugi", href: "/reports/profit-loss", icon: TrendingUp },
-      { label: "Neraca Saldo", href: "/reports/trial-balance", icon: ListChecks },
+      { label: "Laporan Neraca", href: "/reports/balance-sheet", icon: Scale, mod: "reports" },
+      { label: "Laba Rugi", href: "/reports/profit-loss", icon: TrendingUp, mod: "reports" },
+      { label: "Neraca Saldo", href: "/reports/trial-balance", icon: ListChecks, mod: "reports" },
     ],
   },
   {
     label: "Setup",
     items: [
-      { label: "Branch / Kantor", href: "/setup/branches", icon: Building2 },
-      { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse },
-      { label: "Department", href: "/setup/departments", icon: Network },
-      { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen },
-      { label: "Bank Account", href: "/setup/bank-accounts", icon: Landmark },
-      { label: "Asset Type", href: "/setup/asset-types", icon: Wrench },
-      { label: "Fiscal Type", href: "/setup/fiscal-types", icon: Layers },
-      { label: "Tax", href: "/setup/taxes", icon: Percent },
-      { label: "Payment Terms", href: "/setup/terms", icon: CalendarClock },
-      { label: "Item Unit", href: "/setup/item-units", icon: Ruler },
-      { label: "Item Category", href: "/setup/item-categories", icon: Tags },
-      { label: "Working Area", href: "/setup/working-areas", icon: MapPin },
-      { label: "Employee", href: "/setup/employees", icon: IdCard },
-      { label: "Employee Type", href: "/setup/employee-types", icon: UserRoundCog },
-      { label: "Users", href: "/setup/users", icon: UserCog },
+      { label: "Branch / Kantor", href: "/setup/branches", icon: Building2, mod: "setup" },
+      { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse, mod: "setup" },
+      { label: "Department", href: "/setup/departments", icon: Network, mod: "setup" },
+      { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen, mod: "setup" },
+      { label: "Bank Account", href: "/setup/bank-accounts", icon: Landmark, mod: "masters" },
+      { label: "Asset Type", href: "/setup/asset-types", icon: Wrench, mod: "setup" },
+      { label: "Fiscal Type", href: "/setup/fiscal-types", icon: Layers, mod: "setup" },
+      { label: "Tax", href: "/setup/taxes", icon: Percent, mod: "setup" },
+      { label: "Payment Terms", href: "/setup/terms", icon: CalendarClock, mod: "setup" },
+      { label: "Item Unit", href: "/setup/item-units", icon: Ruler, mod: "setup" },
+      { label: "Item Category", href: "/setup/item-categories", icon: Tags, mod: "setup" },
+      { label: "Working Area", href: "/setup/working-areas", icon: MapPin, mod: "setup" },
+      { label: "Employee", href: "/setup/employees", icon: IdCard, mod: "setup" },
+      { label: "Employee Type", href: "/setup/employee-types", icon: UserRoundCog, mod: "setup" },
+      { label: "Users", href: "/setup/users", icon: UserCog, onlyAdmin: true },
     ],
   },
 ];
@@ -124,7 +128,8 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<{ fullname: string; username: string; id_kantor: string; id_cabang: string } | null>(null);
+  const [user, setUser] = useState<{ fullname: string; username: string; role: string; id_kantor: string; id_cabang: string } | null>(null);
+  const [access, setAccess] = useState<AccessInfo | null>(null);
   const [collapsed, setCollapsed] = useState(false); // desktop icon rail (lg+)
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set()); // accordion state
   const [mounted, setMounted] = useState(false);
@@ -132,6 +137,7 @@ export function Sidebar({
 
   useEffect(() => {
     setUser(getUser());
+    loadAccess().then(setAccess).catch(() => setAccess(null));
     const prefs = loadPrefs();
     if (prefs.collapsed) setCollapsed(true);
     if (Array.isArray(prefs.closedGroups)) setClosedGroups(new Set(prefs.closedGroups));
@@ -171,8 +177,17 @@ export function Sidebar({
 
   function logout() {
     clearSession();
+    clearAccess();
     router.replace("/login");
   }
+
+  // RBAC menu filtering: hide items whose module the user cannot even read;
+  // a whole group disappears when nothing inside it survives.
+  const allowed = (it: NavItem) => {
+    if (it.onlyAdmin) return user?.role === "admin" || access?.role === "admin";
+    if (it.mod === undefined) return true;
+    return levelOf(access, it.mod) >= 1;
+  };
 
   function toggleGroup(label: string) {
     setClosedGroups((prev) => {
@@ -232,6 +247,8 @@ export function Sidebar({
 
         <nav className={`flex-1 overflow-y-auto py-3 ${collapsed ? "lg:py-1" : ""}`}>
           {NAV.map((section) => {
+            const items = section.items?.filter(allowed) ?? [];
+            if (section.items && items.length === 0) return null;
             if (!section.items) {
               const active = isActive(section.href, pathname);
               return (
@@ -283,7 +300,7 @@ export function Sidebar({
                   style={{ gridTemplateRows: groupOpen ? "1fr" : "0fr" }}
                 >
                   <div className="min-h-0 overflow-hidden">
-                    {section.items.map((it) => {
+                    {items.map((it) => {
                       const active = isActive(it.href, pathname);
                       return (
                         <Link

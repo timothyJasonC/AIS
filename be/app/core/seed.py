@@ -84,6 +84,16 @@ async def seed() -> None:
             )
             """
         )
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS remake_access (
+                username VARCHAR(50) NOT NULL,
+                module VARCHAR(30) NOT NULL,
+                level VARCHAR(10) NOT NULL CHECK (level IN ('read','write','authorize')),
+                PRIMARY KEY (username, module)
+            )
+            """
+        )
         await session.commit()
 
         if await session.scalar(select(func.count()).select_from(RemakeUsers)) == 0:

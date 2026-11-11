@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { getToken } from "@/lib/api";
+import { loadAccess } from "@/lib/access";
 import { Sidebar } from "@/components/sidebar";
 import { Menu, SlidersHorizontal, X } from "lucide-react";
 
@@ -19,6 +20,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       router.replace("/login");
     } else {
       setReady(true);
+      loadAccess().catch(() => {}); // one shared /auth/permissions fetch for sidebar + pages
     }
   }, [router]);
 
