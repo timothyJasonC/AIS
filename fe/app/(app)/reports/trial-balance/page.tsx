@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BookX, CheckCircle2, Download, Lock, Search } from "lucide-react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { SearchSelect } from "@/components/search_select";
 import { Button, DatePicker, Dialog, Field, Input } from "@/components/ui";
@@ -118,6 +119,10 @@ function ClosingWizard({
   onClose: () => void;
   onChanged: () => void; // reload the TB table after post/unpost
 }) {
+  // tutup buku = wewenang otorisasi (BE: path memuat "/closing/" butuh level
+  // authorize di modul reports) — tombol post/unpost digate, preview tetap utk read
+  const { level } = useModuleLevel("/reports/trial-balance");
+  const canClose = level >= 3;
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [retained, setRetained] = useState("3102"); // Laba Ditahan
   const [preview, setPreview] = useState<ClosingPreview | null>(null);
@@ -227,10 +232,12 @@ function ClosingWizard({
             Tahun {year} <b>sudah ditutup</b> (jurnal <b className="font-mono">{preview?.guard.package}</b>).
             Unpost dulu untuk menutup ulang.
           </span>
-          <Button variant="secondary" size="sm" onClick={unpost} disabled={busy === "unpost"}>
-            <BookX size={14} className="inline -mt-0.5 mr-1" />
-            {busy === "unpost" ? "Membatalkan…" : "Unpost"}
-          </Button>
+          {canClose && (
+            <Button variant="secondary" size="sm" onClick={unpost} disabled={busy === "unpost"}>
+              <BookX size={14} className="inline -mt-0.5 mr-1" />
+              {busy === "unpost" ? "Membatalkan…" : "Unpost"}
+            </Button>
+          )}
         </div>
       )}
 
@@ -287,10 +294,14 @@ function ClosingWizard({
 
       <div className="flex justify-end gap-2 mt-4">
         <Button variant="secondary" onClick={onClose}>Tutup</Button>
-        <Button onClick={post} disabled={!preview || closed || !preview.rows.length || busy === "post"}>
-          <Lock size={14} className="inline -mt-0.5 mr-1" />
-          {busy === "post" ? "Menutup…" : "Tutup Buku"}
-        </Button>
+        {canClose ? (
+          <Button onClick={post} disabled={!preview || closed || !preview.rows.length || busy === "post"}>
+            <Lock size={14} className="inline -mt-0.5 mr-1" />
+            {busy === "post" ? "Menutup…" : "Tutup Buku"}
+          </Button>
+        ) : (
+          <span className="text-xs text-slate-400 self-center">Perlu level akses <b>authorize</b> modul Laporan utk tutup buku — hubungi admin.</span>
+        )}
       </div>
     </Dialog>
   );

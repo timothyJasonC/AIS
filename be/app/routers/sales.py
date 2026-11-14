@@ -28,6 +28,9 @@ register_doc(router, "/sales/orders", DocSpec(
     customer_fk="id_customer", terms_fk="payment_type",
     details_table="sales_order_item_details",
     other_fees_table="sales_order_other_fees", required=("id_customer",),
+    # legacy so_update_status_aktif_sq: the source quotation is consumed (4)
+    # while a live SO references it — AllAktif pickers then hide it (one2one)
+    consumes=(("id_sales_quotation", "sales_quotation", "id_sales_quotation", "", ""),),
     list_cols=("id_sales_order", "id_sales_quotation", "sales_order_date", "po_number", "fob",
                "id_customer", "payment_type", "subtotal", "total_vat", "grand_total",
                "status_aktif", "status_otorisasi"),
@@ -39,6 +42,10 @@ register_doc(router, "/sales/delivery-orders", DocSpec(
     date_col="delivery_order_date", title="Delivery Order",
     customer_fk="id_customer", terms_fk=None,
     details_table="delivery_order_item_details", required=("id_customer",),
+    # legacy do_update_status_aktif_so: qty-aware — SO goes 5 (partially
+    # delivered) / 4 (fully delivered) against live DO rows
+    consumes=(("id_sales_order", "sales_order", "id_sales_order", "qty",
+               "sales_order_item_details"),),
     synth_totals=(("so_total_price", "sales_order", "id_sales_order", "id_sales_order", "grand_total"),),
     wh_from_detail=("nama_warehouse", "delivery_order_item_details", "id_delivery_order", "warehouse"),
     list_cols=("id_delivery_order", "id_sales_order", "delivery_order_date", "po_number",

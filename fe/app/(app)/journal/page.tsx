@@ -7,9 +7,10 @@
 // penyeimbang (mis. Modal Pemilik) — sama seperti "opening journal" Odoo,
 // tanggal boleh di luar jendela periode berjalan.
 
-import { Download, FileUp, NotebookPen, Plus, Search, Trash2, Wand2, X } from "lucide-react";
+import { Download, FileUp, NotebookPen, Plus, RotateCcw, Search, Trash2, Wand2, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { ImportDialog } from "@/components/io";
@@ -363,6 +364,10 @@ const isManual = (r: any) =>
   ["JU", "OB"].includes(String(r.kode_transaksi)) || String(r.no_package ?? "").startsWith("MJE-");
 
 export default function JournalPage() {
+  // RBAC pass-2 (2026-11-13): gate tulis pada halaman kustom — kosmetik,
+  // middleware BE tetap penjaga sejati (403). Jurnal = modul "journal".
+  const { level } = useModuleLevel("/journal");
+  const canW = level >= 2; // create/hapus/reverse/import butuh write
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [kode, setKode] = useState("");
@@ -373,6 +378,7 @@ export default function JournalPage() {
   const [kodeOptions, setKodeOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [obOpen, setObOpen] = useState(false);
   const [entryPkg, setEntryPkg] = useState<string | null>(null);
@@ -426,6 +432,27 @@ export default function JournalPage() {
     }
   };
 
+  // Reverse ala app lama (Pages/Transaction/Reverse.aspx): jurnal TIDAK dihapus,
+  // tapi dibuat entri cermin (debit/kredit tertukar) — jejak audit tetap ada.
+  const reverse = async (r: any) => {
+    if (!(await confirmAction({
+      title: "Reverse Jurnal",
+      message: `Balikan jurnal ${r.no_package} (${r.kode_transaksi})?\n` +
+        "Dibuat entri reversal dengan posisi debit/kredit tertukar; jurnal asli ditandai sudah dibalik.\n" +
+        "Ini BUKAN Batal Otorisasi — untuk jurnal dokumen gunakan tombol Batal Otorisasi di dokumennya.",
+      confirmLabel: "Reverse",
+      danger: true,
+    }))) return;
+    try {
+      const d = await api(`/journal/${encodeURIComponent(r.no_package)}/reverse`, { method: "POST" });
+      setError("");
+      setNotice(`Jurnal ${r.no_package} dibalik — reversal ${d.id_register}`);
+      load();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
   const colSpan = 9;
   return (
     <div className="space-y-4">
@@ -441,15 +468,19 @@ export default function JournalPage() {
           <Button variant="secondary" onClick={doExport}>
             <Download size={14} className="inline -mt-0.5 mr-1" /> Export
           </Button>
-          <Button variant="secondary" onClick={() => setIoOpen(true)}>
-            <FileUp size={14} className="inline -mt-0.5 mr-1" /> Import
-          </Button>
-          <Button variant="secondary" onClick={() => setObOpen(true)}>
-            <Wand2 size={15} className="inline -mt-0.5 mr-1" /> Saldo Awal
-          </Button>
-          <Button onClick={() => setEditorOpen(true)}>
-            <NotebookPen size={15} className="inline -mt-0.5 mr-1" /> Buat Jurnal
-          </Button>
+          {canW && (
+            <>
+              <Button variant="secondary" onClick={() => setIoOpen(true)}>
+                <FileUp size={14} className="inline -mt-0.5 mr-1" /> Import
+              </Button>
+              <Button variant="secondary" onClick={() => setObOpen(true)}>
+                <Wand2 size={15} className="inline -mt-0.5 mr-1" /> Saldo Awal
+              </Button>
+              <Button onClick={() => setEditorOpen(true)}>
+                <NotebookPen size={15} className="inline -mt-0.5 mr-1" /> Buat Jurnal
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -483,6 +514,12 @@ export default function JournalPage() {
       </div>
 
       {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">{error}</p>}
+      {notice && (
+        <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2 flex items-center justify-between gap-3">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} className="text-emerald-500 hover:text-emerald-700"><X size={14} /></button>
+        </p>
+      )}
 
       <div className="bg-white rounded-lg border border-slate-200 overflow-x-auto">
         <table className="w-full text-sm">
@@ -529,16 +566,28 @@ export default function JournalPage() {
                 <td className="px-3 py-2">{formatCell(r.keterangan)}</td>
                 <td className="px-3 py-2 text-right font-medium">{rp(Number(r.nominal) || 0)}</td>
                 <td className="px-3 py-2">
-                  {isManual(r) && (
-                    <button
-                      type="button"
-                      title="Hapus jurnal manual"
-                      onClick={(e) => { e.stopPropagation(); remove(r); }}
-                      className="text-slate-400 hover:text-red-600"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  )}
+                  <span className="flex items-center gap-1.5">
+                    {canW && isManual(r) && !String(r.no_package_reverse ?? "").trim() && (
+                      <button
+                        type="button"
+                        title="Reverse jurnal (buat entri cermin debit/kredit tertukar)"
+                        onClick={(e) => { e.stopPropagation(); reverse(r); }}
+                        className="text-slate-400 hover:text-amber-600"
+                      >
+                        <RotateCcw size={15} />
+                      </button>
+                    )}
+                    {canW && isManual(r) && (
+                      <button
+                        type="button"
+                        title="Hapus jurnal manual"
+                        onClick={(e) => { e.stopPropagation(); remove(r); }}
+                        className="text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -567,7 +616,7 @@ export default function JournalPage() {
 
       <JournalEditor open={editorOpen} onClose={() => setEditorOpen(false)} onSaved={load} />
       <OpeningBalance open={obOpen} onClose={() => setObOpen(false)} onSaved={load} />
-      <EntryDetail pkg={entryPkg} onClose={() => setEntryPkg(null)} onChanged={load} />
+      <EntryDetail pkg={entryPkg} onClose={() => setEntryPkg(null)} onChanged={load} canW={canW} />
       <ImportDialog
         open={ioOpen}
         onClose={() => setIoOpen(false)}
@@ -589,13 +638,16 @@ function EntryDetail({
   pkg,
   onClose,
   onChanged,
+  canW = true,
 }: {
   pkg: string | null;
   onClose: () => void;
   onChanged: () => void;
+  canW?: boolean;
 }) {
   const [entry, setEntry] = useState<any>(null);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (!pkg) {
@@ -617,7 +669,27 @@ function EntryDetail({
     return () => {
       cancelled = true;
     };
-  }, [pkg]);
+  }, [pkg, reload]);
+
+  const doReverse = async () => {
+    const h = entry?.header;
+    if (!h) return;
+    if (!(await confirmAction({
+      title: "Reverse Jurnal",
+      message: `Balikan jurnal ${h.no_package} (${h.kode_transaksi})?\n` +
+        "Dibuat entri reversal dengan posisi debit/kredit tertukar; jurnal asli ditandai sudah dibalik.\n" +
+        "Ini BUKAN Batal Otorisasi — untuk jurnal dokumen gunakan tombol Batal Otorisasi di dokumennya.",
+      confirmLabel: "Reverse",
+      danger: true,
+    }))) return;
+    try {
+      await api(`/journal/${encodeURIComponent(h.no_package)}/reverse`, { method: "POST" });
+      setReload((x) => x + 1);
+      onChanged();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const remove = async () => {
     const h = entry?.header;
@@ -649,6 +721,17 @@ function EntryDetail({
             <div className="flex gap-2"><span className="text-slate-500 w-28">No. Dokumen</span><span className="font-mono">{formatCell(entry.header.no_dokumen)}</span></div>
             <div className="flex gap-2 col-span-2"><span className="text-slate-500 w-28">Keterangan</span><span>{formatCell(entry.header.keterangan)}</span></div>
           </div>
+
+          {entry.header.reversed_of && (
+            <p className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded p-2 mb-4">
+              Entri ini adalah <b>reversal</b> dari jurnal <span className="font-mono">{entry.header.reversed_of}</span>.
+            </p>
+          )}
+          {entry.header.reversed_by && (
+            <p className="text-sm bg-slate-100 border border-slate-200 text-slate-600 rounded p-2 mb-4">
+              Jurnal ini sudah di-<b>reverse</b> — entri pembaliknya: <span className="font-mono">{entry.header.reversed_by}</span>.
+            </p>
+          )}
 
           {/* Layout T-account ala Odoo: satu baris per AKUN — jumlah masuk kolom
               Debit (kiri) atau Kredit (kanan). Baris pasangan master_transaksi
@@ -703,7 +786,12 @@ function EntryDetail({
           </table>
 
           <div className="flex justify-end gap-2 mt-4">
-            {entry.header.manual && (
+            {canW && entry.header.can_reverse && (
+              <Button variant="secondary" onClick={doReverse}>
+                <RotateCcw size={14} className="inline -mt-0.5 mr-1" /> Reverse Jurnal
+              </Button>
+            )}
+            {canW && entry.header.manual && (
               <Button variant="secondary" onClick={remove}>
                 <Trash2 size={14} className="inline -mt-0.5 mr-1" /> Hapus Jurnal
               </Button>

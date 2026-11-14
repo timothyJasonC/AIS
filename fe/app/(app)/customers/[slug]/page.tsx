@@ -14,6 +14,7 @@ export default function CustomerDetailPage() {
       id={id}
       backHref="/customers"
       backLabel="Customer"
+      documentsPath={`/customers/${encodeURIComponent(id)}/documents`}
       titleKey="nama_customer"
       codeKey="id_customer"
       sections={[

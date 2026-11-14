@@ -25,7 +25,10 @@ register_doc(router, "/purchase/orders", DocSpec(
     vendor_fk="id_vendor", terms_fk="payment_type",
     details_table="purchase_order_item_details",
     other_fees_table="purchase_order_other_fees", required=("id_vendor",),
-    list_cols=("id_purchase_order", "purchase_order_date", "shipment_date", "id_vendor",
+    # legacy po_update_status_aktif_pq: consumed PQ (4) while a live PO
+    # references it — AllAktif picker hides it (one2one)
+    consumes=(("id_purchase_quotation", "purchase_quotation", "id_purchase_quotation", "", ""),),
+    list_cols=("id_purchase_order", "id_purchase_quotation", "purchase_order_date", "shipment_date", "id_vendor",
                "payment_type", "fob", "grand_total", "status_aktif", "status_otorisasi"),
 ))
 
@@ -34,6 +37,10 @@ register_doc(router, "/purchase/receive-items", DocSpec(
     date_col="receive_item_date", title="Receive Item",
     vendor_fk="id_vendor", terms_fk=None,
     details_table="receive_item_item_details", required=("id_vendor",),
+    # legacy ri_update_status_aktif_po: qty-aware — PO goes 5 (partially
+    # received) / 4 (fully received) against live receive_item rows
+    consumes=(("id_purchase_order", "purchase_order", "id_purchase_order", "qty",
+               "purchase_order_item_details"),),
     wh_from_detail=("nama_warehouse", "receive_item_item_details", "id_receive_item", "warehouse"),
     po_received_sync=True,
     list_cols=("id_receive_item", "receive_item_date", "receipt_no", "shipment_date",

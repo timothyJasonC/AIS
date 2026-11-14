@@ -29,8 +29,19 @@ export interface FieldDef {
   // Loaded lazily by SearchSelect (debounced q1 fetch) — never preloaded whole.
   // query is forwarded as extraQuery (e.g. { field2: "All" } to include inactive).
   optionsFrom?: { path: string; value: string; label: string; query?: Record<string, string> };
+  // Picker whose source list depends on another field's value — documents like
+  // transaction_invoice reference either SO or DO (ReferenceFormType decides).
+  // While the discriminator is empty the picker renders disabled with a hint.
+  dynamicFrom?: {
+    field: string; // discriminator FieldDef key (read from current form values)
+    map: Record<string, { path: string; value: string; label: string }>;
+  };
   hideInForm?: boolean;
   readOnly?: boolean;
+  // Field is derived automatically (line-item / grand totals). The form shows
+  // it read-only with an "otomatis" hint — the BE recomputes it server-side as
+  // the single source of truth, so manual entry is not honored.
+  auto?: boolean;
 }
 
 export interface ColumnDef {
@@ -92,9 +103,26 @@ export function FormRenderer({
         if (f.type === "checkbox") {
           input = (
             <label className="flex items-center gap-2 pt-1">
-              <input type="checkbox" checked={val === "1"} onChange={(e) => set(e.target.checked ? "1" : "0")} />
+              <input type="checkbox" checked={val === "1"} disabled={f.readOnly || f.auto} onChange={(e) => set(e.target.checked ? "1" : "0")} />
               <span className="text-sm">Aktif</span>
             </label>
+          );
+        } else if (f.dynamicFrom) {
+          const sel = f.dynamicFrom.map[(values[f.dynamicFrom.field] ?? "").trim()];
+          input = sel ? (
+            <SearchSelect
+              key={sel.path}
+              fetchPath={sel.path}
+              valueKey={sel.value}
+              labelKey={sel.label}
+              value={val}
+              onChange={set}
+              className="w-full"
+            />
+          ) : (
+            <Select value="" onChange={() => {}} disabled className="w-full">
+              <option value="">— pilih tipe referensi dulu —</option>
+            </Select>
           );
         } else if (f.type === "select" && f.optionsFrom) {
           // Big master-data list: lazy debounced search picker, never preloaded
@@ -142,14 +170,17 @@ export function FormRenderer({
               type={f.type === "number" ? "number" : "text"}
               value={val}
               onChange={(e) => set(e.target.value)}
-              readOnly={f.readOnly}
-              className="w-full"
+              readOnly={f.readOnly || f.auto}
+              className={`w-full ${f.auto ? "bg-slate-50 text-slate-600" : ""}`}
+              placeholder={f.auto && val === "" ? "terisi otomatis" : undefined}
             />
           );
         }
         return (
           <div key={f.key} className={span}>
-            <Field label={f.label} required={f.required}>{input}</Field>
+            <Field label={f.auto ? `${f.label} (otomatis)` : f.label} required={f.required && !f.auto}>
+              {input}
+            </Field>
           </div>
         );
       })}
@@ -324,6 +355,27 @@ export function EntityCrudPage({
     setEditing(row);
     setFormOpen(true);
   };
+
+  // Deep link dari tombol "Edit" halaman record (/customers/00001-xxx →
+  // /customers?edit=00001): ambil row penuh via GET {apiPath}/{id} lalu buka
+  // dialog edit.effUpdate ikut jadi dep karena level RBAC load-nya async.
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("edit");
+    if (!target || !effUpdate) return;
+    (async () => {
+      try {
+        const d = await api(`${apiPath}/${encodeURIComponent(target)}`);
+        const row = (d.rows || [])[0];
+        if (row) openEdit(row);
+        else setError(`Record ${target} tidak ditemukan.`);
+      } catch (e: any) {
+        setError(e.message);
+      } finally {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiPath, effUpdate]);
 
   async function save() {
     setBusy(true);

@@ -36,7 +36,8 @@ header_status=0) dengan ApiLogicError berbahasa Indonesia.
 import calendar
 from datetime import date, datetime
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from openpyxl import Workbook
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,7 +58,8 @@ from ..core.service import (
     soft_delete,
     update_row,
 )
-from .io import _short_err
+from ..core.uploadgrid import read_grid
+from .io import _resp, _sheet, _short_err
 
 router = APIRouter()
 
@@ -263,6 +265,51 @@ async def depreciation_preview(
     return {"month": month, "rows": rows, "total": round(sum(r["amount"] for r in rows), 2)}
 
 
+# ------------------------------------------------------------------------- export
+# GET /assets/export?field2&q1&q2 — filter persis GET /assets, tanpa paging
+# (maks EXPORT_CAP baris). Header = nama kolom mentah (pola _sheet di io.py /
+# export jurnal) supaya file hasil export bisa langsung di-POST ke
+# /assets/import — round-trip penuh. Hanya kolom yang dibaca validator import
+# yang dijamin ada; tanpa nilai terhitung (accumulated/nbv) — angka mentah.
+# PENTING urutan route: dideklarasikan SEBELUM GET /assets/{asset_id},
+# kalau tidak "export" terserot sebagai asset_id (FastAPI match urut deklarasi).
+
+EXPORT_CAP = 5000
+EXPORT_COLS = (
+    "id_fixed_assets", "inventory_number", "inventory_name", "asset_type",
+    "acquisition_date", "acquisition_value", "residual_value", "useful_life",
+    "master_acc", "accumulated_depreciation_acc", "depreciation_expense_acc",
+    "status_otorisasi",
+)
+
+
+@router.get("/assets/export")
+async def assets_export(
+    field2: str = Query("All"),
+    q1: str = Query(""),
+    q2: str = Query(""),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, cabang = ctx(user)
+    only_authorized = None
+    if field2 == "AllAktif":
+        only_authorized = True
+    elif field2 == "StatusOtorisasi" and q2 in ("0", "1"):
+        only_authorized = q2 == "1"
+    data = await list_rows(
+        session, "fixed_assets", kantor, cabang,
+        search_pairs=[("id_fixed_assets", q1), ("inventory_name", q1)],
+        only_authorized=only_authorized,
+        hide_inactive=(field2 != "All"),
+        columns=EXPORT_COLS, order_by="id_fixed_assets",
+        page=1, page_size=EXPORT_CAP,
+    )
+    wb = Workbook()
+    _sheet(wb, "Export", list(EXPORT_COLS), data["rows"])
+    return _resp(wb, f"aset_tetap_{date.today().isoformat()}.xlsx")
+
+
 @router.get("/assets/{asset_id}")
 async def asset_detail(
     asset_id: str,
@@ -372,6 +419,340 @@ async def asset_create(
     return envelope(id_register=ident)
 
 
+# --------------------------------------------------------------------- import (batch)
+# POST /assets/import — multipart field 'file' (.xlsx/.csv via core/uploadgrid
+# read_grid — parser yang SAMA dengan /io/preview dan /journal/import/*) ATAU
+# JSON {"rows": [{kolom: nilai}, ...]} untuk pemanggil non-browser (curl/test).
+# Header file & kunci JSON: nama kolom mentah ATAU alias Indonesia (IMP_ALIASES),
+# urutan kolom bebas — header export /assets/export bisa langsung diimpor balik.
+#
+# Validasi per baris = persis POST /assets (create tunggal = sumber kebenaran:
+# kode wajib maks 10 karakter, "ID already exists.", tanggal, angka, akun GL
+# vs COA) PLUS guard setup yang create tunggal tidak butuh (input tunggal
+# memilih asset_type/departemen dari picker, file massal tidak): asset_type
+# yang diisi wajib ada di setup_fixed_asset_type dan fiscal type yang
+# dirujuknya wajib ada di setup_fixed_asset_fiscal_type; id_department yang
+# diisi wajib ada di setup_department. Duplikat dicek terhadap DB DAN terhadap
+# baris lain di file yang sama.
+#
+# Baris valid di-insert via insert_row (status_otorisasi=0 — import TIDAK PERNAH
+# posting jurnal; jurnal akuisisi FAS tetap eksplisit lewat authorize).
+# Savepoint per baris (pola io_commit / journal_import_commit): satu baris
+# rusak tidak membatalkan sisanya. Balasan {ok, inserted, errors: [{row,
+# message}]} — message gabungan semua masalah baris itu (pola _short_err).
+# DEVIASI: import (dan bulk authorize) tidak menjalankan depresiasi otomatis
+# seperti SP legacy *_otorisasi; di remake depresiasi hanya lewat
+# /assets/depreciation/run — lihat komentar /assets/bulk/authorize.
+
+IMPORT_CAP = 2000
+IMP_ALIASES: dict[str, str] = {
+    "id_fixed_assets": "id_fixed_assets", "kode aset": "id_fixed_assets",
+    "id aset": "id_fixed_assets", "kode": "id_fixed_assets",
+    "inventory_name": "inventory_name", "nama aset": "inventory_name",
+    "nama": "inventory_name",
+    "inventory_number": "inventory_number", "nomor inventaris": "inventory_number",
+    "acquisition_date": "acquisition_date", "tanggal perolehan": "acquisition_date",
+    "tgl perolehan": "acquisition_date",
+    "start_date_amortization": "start_date_amortization",
+    "mulai amortisasi": "start_date_amortization",
+    "acquisition_value": "acquisition_value", "nilai perolehan": "acquisition_value",
+    "harga perolehan": "acquisition_value",
+    "residual_value": "residual_value", "nilai residu": "residual_value",
+    "residu": "residual_value",
+    "useful_life": "useful_life", "masa manfaat": "useful_life",
+    "master_acc": "master_acc", "akun aset": "master_acc",
+    "akun aset tetap": "master_acc",
+    "accumulated_depreciation_acc": "accumulated_depreciation_acc",
+    "akun akumulasi": "accumulated_depreciation_acc",
+    "akumulasi penyusutan": "accumulated_depreciation_acc",
+    "depreciation_expense_acc": "depreciation_expense_acc",
+    "akun beban": "depreciation_expense_acc",
+    "beban penyusutan": "depreciation_expense_acc",
+    "id_department": "id_department", "departemen": "id_department",
+    "asset_type": "asset_type", "tipe aset": "asset_type", "tipe": "asset_type",
+    "deskripsi": "deskripsi", "keterangan": "deskripsi",
+}
+
+
+def _imp_fill(v) -> bool:
+    return v is not None and str(v).strip() != ""
+
+
+def _imp_canon(key) -> str | None:
+    return IMP_ALIASES.get(str(key or "").strip().lower())
+
+
+def _imp_date(raw):
+    """Tanggal sel xlsx/CSV/JSON — pola sama dengan import jurnal (_jdate):
+    date/datetime native, ISO, atau dd/mm/yyyy kebiasaan Excel ID."""
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    s = str(raw or "").strip()
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        try:
+            d, m, y = s.split("/")
+            return date(int(y), int(m), int(d))
+        except ValueError:
+            raise ApiLogicError(f"tanggal {s!r} tidak valid (pakai yyyy-mm-dd)")
+
+
+def _imp_num(raw, label: str) -> float:
+    """Angka polos; koma desimal diterima (permisif ala import jurnal) —
+    pemisah ribuan tetap ditolak biar tidak salah nominal."""
+    try:
+        return float(str(raw).strip().replace(",", "."))
+    except ValueError:
+        raise ApiLogicError(
+            f"angka {label} {str(raw)!r} tidak valid (tanpa pemisah ribuan)")
+
+
+async def _imp_setups(session, kantor: str) -> tuple[dict, set, set]:
+    """(tipe aset aktif -> id_fiscal_type yang dirujuk, fiscal type aktif,
+    departemen aktif) — guard master yang tidak ada di create tunggal."""
+    at = await get_table("setup_fixed_asset_type")
+    types = {
+        str(r._mapping.id_asset_type).strip(): str(r._mapping.id_fiscal_type or "").strip()
+        for r in (await session.execute(
+            select(at.c.id_asset_type, at.c.id_fiscal_type).where(
+                at.c.id_kantor == kantor, at.c.status_data == 1
+            )
+        ))
+    }
+    ft = await get_table("setup_fixed_asset_fiscal_type")
+    fiscals = {
+        str(r._mapping.id_fiscal_type).strip()
+        for r in (await session.execute(
+            select(ft.c.id_fiscal_type).where(
+                ft.c.id_kantor == kantor, ft.c.status_data == 1
+            )
+        ))
+    }
+    dp = await get_table("setup_department")
+    deps = {
+        str(r._mapping.id_department).strip()
+        for r in (await session.execute(
+            select(dp.c.id_department).where(dp.c.id_kantor == kantor)
+        ))
+    }
+    return types, fiscals, deps
+
+
+@router.post("/assets/import")
+async def asset_import(
+    request: Request,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, cabang = ctx(user)
+    imp_rows: list[tuple[int, dict]] = []  # (nomor baris utk laporan, values)
+    unknown: list[str] = []  # header/keys yang tidak dikenali — diabaikan, dilaporkan
+    if request.headers.get("content-type", "").lower().startswith("multipart/"):
+        form = await request.form()
+        upload = form.get("file")
+        # Duck-typing sengaja, bukan isinstance(UploadFile): nilai form() adalah
+        # starlette.datastructures.UploadFile sementara fastapi.UploadFile adalah
+        # subclass-nya di fastapi versi ini — isinstance bisa meleset.
+        if upload is None or not hasattr(upload, "read"):
+            raise ApiLogicError("multipart: kirim field 'file' berisi .xlsx/.csv "
+                                "(atau kirim JSON {\"rows\": [...]})")
+        content = await upload.read()
+        try:
+            grid = read_grid(upload.filename or "", content)
+        except Exception:
+            raise ApiLogicError("file bukan Excel (.xlsx) atau CSV yang valid")
+        if not grid or not grid[0]:
+            raise ApiLogicError("sheet pertama kosong / tanpa header")
+        canon: dict[int, str] = {}
+        for i, h in enumerate(grid[0]):
+            col = _imp_canon(h)
+            if col:
+                canon[i] = col
+            elif _imp_fill(h):
+                unknown.append(str(h).strip())
+        if "id_fixed_assets" not in canon.values():
+            raise ApiLogicError("file wajib punya kolom header 'id_fixed_assets' "
+                                "(pakai header hasil /assets/export)")
+        for n, raw in enumerate(grid[1:], start=2):  # baris 1 = header
+            if raw is None or not any(_imp_fill(v) for v in raw):
+                continue
+            vals: dict = {}
+            for i, col in canon.items():
+                if i < len(raw) and _imp_fill(raw[i]):
+                    vals[col] = raw[i]
+            imp_rows.append((n, vals))
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise ApiLogicError("kirim multipart field 'file' (.xlsx/.csv) "
+                                "atau body JSON {\"rows\": [...]}")
+        raw_rows = body.get("rows") if isinstance(body, dict) else body
+        if not isinstance(raw_rows, list):
+            raise ApiLogicError('body harus JSON {"rows": [{kolom: nilai}, ...]}')
+        for i, obj in enumerate(raw_rows, start=1):
+            if not isinstance(obj, dict):
+                imp_rows.append((i, {}))
+                continue
+            vals = {}
+            for key, v in obj.items():
+                col = _imp_canon(key)
+                if col and _imp_fill(v):
+                    vals[col] = v
+            imp_rows.append((i, vals))
+
+    if not imp_rows:
+        raise ApiLogicError("tidak ada baris data untuk diimpor")
+    if len(imp_rows) > IMPORT_CAP:
+        raise ApiLogicError(f"baris terlalu banyak (maks {IMPORT_CAP}, dapat "
+                            f"{len(imp_rows)})")
+
+    accounts = await _coa(session, kantor)
+    types, fiscals, deps = await _imp_setups(session, kantor)
+    fa = await get_table("fixed_assets")
+    inserted, errors = 0, []
+    seen_ids: set[str] = set()
+    for n, vals in imp_rows:
+        errs: list[str] = []
+        ident = str(vals.get("id_fixed_assets") or "").strip()
+        if not ident:
+            errs.append("kode aset (id_fixed_assets) wajib diisi")
+        elif len(ident) > 10:
+            errs.append("kode aset maksimal 10 karakter")
+        if not str(vals.get("inventory_name") or "").strip():
+            errs.append("nama aset (inventory_name) wajib diisi")
+
+        tgl = None
+        try:
+            if not _imp_fill(vals.get("acquisition_date")):
+                raise ApiLogicError("tanggal perolehan (acquisition_date) wajib diisi")
+            tgl = _imp_date(vals["acquisition_date"])
+        except ApiLogicError as ex:
+            errs.append(ex.message)
+        acq_value = None
+        try:
+            if not _imp_fill(vals.get("acquisition_value")):
+                raise ApiLogicError("nilai perolehan (acquisition_value) wajib diisi")
+            acq_value = _imp_num(vals["acquisition_value"], "nilai perolehan (acquisition_value)")
+        except ApiLogicError as ex:
+            errs.append(ex.message)
+        residual = 0.0
+        try:
+            if _imp_fill(vals.get("residual_value")):
+                residual = _imp_num(vals["residual_value"], "nilai residu (residual_value)")
+        except ApiLogicError as ex:
+            errs.append(ex.message)
+        life = None
+        try:
+            if not _imp_fill(vals.get("useful_life")):
+                raise ApiLogicError("masa manfaat (useful_life) wajib diisi")
+            life = int(_imp_num(vals["useful_life"], "masa manfaat (useful_life)"))
+        except ApiLogicError as ex:
+            errs.append(ex.message)
+        if acq_value is not None and acq_value <= 0:
+            errs.append("nilai perolehan (acquisition_value) harus lebih besar dari 0")
+        if residual < 0:
+            errs.append("nilai residu (residual_value) tidak boleh negatif")
+        if acq_value is not None and residual >= acq_value:
+            errs.append("nilai residu (residual_value) harus lebih kecil dari nilai perolehan")
+        if life is not None and life < 1:
+            errs.append("masa manfaat (useful_life) minimal 1 bulan")
+
+        master_acc = str(vals.get("master_acc") or "").strip()
+        accum_acc = str(vals.get("accumulated_depreciation_acc") or "").strip() or ACCUM_ACC_DEFAULT
+        expense_acc = str(vals.get("depreciation_expense_acc") or "").strip() or EXPENSE_ACC_DEFAULT
+        if not master_acc:
+            errs.append("akun aset tetap (master_acc) wajib diisi")
+        for acc, label in ((master_acc, "akun aset tetap"),
+                           (accum_acc, "akun akumulasi penyusutan"),
+                           (expense_acc, "akun beban penyusutan")):
+            if not acc:
+                continue
+            try:
+                _check_acc(accounts, acc, label)
+            except ApiLogicError as ex:
+                errs.append(ex.message)
+
+        atype = str(vals.get("asset_type") or "").strip()
+        if atype:
+            if atype not in types:
+                errs.append(f"tipe aset {atype!r} tidak ada di setup_fixed_asset_type")
+            else:
+                ft = types[atype]
+                if ft and ft not in fiscals:
+                    errs.append(f"tipe aset {atype!r} merujuk fiscal type {ft!r} "
+                                "yang tidak ada di setup_fixed_asset_fiscal_type")
+        dept = str(vals.get("id_department") or "").strip()
+        if dept and dept not in deps:
+            errs.append(f"departemen {dept!r} tidak ada di setup_department")
+
+        if ident and not errs:
+            if ident in seen_ids:
+                errs.append("ID already exists. (kode sama dipakai baris lain di file ini)")
+            else:
+                dup = await session.scalar(
+                    select(func.count()).select_from(fa).where(
+                        fa.c.id_kantor == kantor, fa.c.id_fixed_assets == ident,
+                        fa.c.status_data == 1)
+                )
+                if dup:
+                    errs.append("ID already exists.")
+        if ident:
+            seen_ids.add(ident)
+
+        if errs:
+            errors.append({"row": n, "message": "; ".join(errs)})
+            continue
+
+        values = {
+            "id_fixed_assets": ident,
+            "inventory_number": str(vals.get("inventory_number") or "").strip() or ident,
+            "inventory_name": str(vals.get("inventory_name") or "").strip(),
+            "master_acc": master_acc,
+            "accumulated_depreciation_acc": accum_acc,
+            "depreciation_expense_acc": expense_acc,
+            "id_department": dept,
+            "classification": "",
+            "asset_type": atype,
+            "useful_life": life,
+            "acquisition_date": tgl,
+            "acquisition_value": acq_value,
+            "residual_value": residual,
+            "start_date_amortization": None,
+            "book_value": acq_value,
+            "asset_status": "AKTIF",
+            "deskripsi": str(vals.get("deskripsi") or "").strip(),
+            "status_aktif": 1,
+            "status_otorisasi": 0,  # TIDAK ada posting jurnal saat import
+        }
+        if _imp_fill(vals.get("start_date_amortization")):
+            try:
+                values["start_date_amortization"] = _imp_date(vals["start_date_amortization"])
+            except ApiLogicError as ex:
+                errors.append({"row": n, "message": ex.message})
+                continue
+        else:
+            values["start_date_amortization"] = tgl
+        try:
+            async with session.begin_nested():  # savepoint per baris (pola io_commit)
+                await insert_row(session, "fixed_assets", values, user)
+            inserted += 1
+        except Exception as ex:
+            errors.append({"row": n, "message": _short_err(ex)})
+    await commit_or_400(session)
+    return {
+        "ok": not errors,
+        "inserted": inserted,
+        "total_rows": len(imp_rows),
+        "message": f"{inserted} aset diimpor, {len(errors)} baris ditolak",
+        "unknown_columns": unknown,
+        "errors": errors,
+    }
+
+
 @router.put("/assets")
 async def asset_update(
     body: dict = Body(...),
@@ -405,6 +786,95 @@ async def asset_delete(
     await soft_delete(session, "fixed_assets", "id_fixed_assets", asset_id, user)
     await commit_or_400(session)
     return envelope(id_register=asset_id)
+
+
+# ----------------------------------------------------------------- bulk authorize
+# POST /assets/bulk/authorize {ids: [...], source_account?: "1101"} — otorisasi
+# banyak aset sekaligus: status_otorisasi=1 via set_authorized + posting jurnal
+# akuisisi FAS per aset (persis jalur /assets/{id}/authorize status=1, hanya
+# sumber akun default yang dipakai bersama). Error DIKUMPULKAN per id (bukan
+# fail-fast): aset tidak ditemukan / sudah berautorisasi / akun sumber invalid.
+# Savepoint per aset (pola depreciation_run): satu aset gagal tidak membatalkan
+# batch. RBAC middleware sudah menuntut level 'authorize' karena path berakhir
+# '/authorize'.
+# PENTING urutan route: dideklarasikan SEBELUM POST /assets/{asset_id}/authorize
+# — kalau tidak, "bulk" termakan sebagai asset_id.
+#
+# DEVIASI SAFETY (disetujui): otorisasi per-aset warisan (SP legacy *_otorisasi)
+# bisa sekalian menjalankan depresiasi; bulk ini SENGAJA tidak. Jalur otorisasi
+# yang aman di remake = set_authorized + post_pairs FAS saja (sama dengan
+# per-aset di file ini yang juga tidak auto-depresiasi); penyusutan selalu
+# eksplisit lewat /assets/depreciation/run yang sudah punya guard anti dobel
+# per bulan. Jadi setelah bulk, aset siap disusutkan, bukan sudah disusutkan.
+
+@router.post("/assets/bulk/authorize")
+async def asset_bulk_authorize(
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, cabang = ctx(user)
+    raw_ids = body.get("ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise ApiLogicError("body {ids: [...]} wajib berisi daftar kode aset non-kosong")
+    source = str(body.get("source_account") or "").strip() or "1101"
+    fa = await get_table("fixed_assets")
+    accounts = await _coa(session, kantor)
+    try:
+        _check_acc(accounts, source, "sumber akun akuisisi")
+    except ApiLogicError as ex:
+        # sumber sama untuk semua id — lebih ramah memvalidasinya sekali di depan
+        raise ApiLogicError(ex.message)
+    authorized, errors = [], []
+    seen: set[str] = set()
+    for raw in raw_ids:
+        asset_id = str(raw or "").strip()
+        if not asset_id:
+            errors.append({"id": str(raw), "message": "kode aset kosong"})
+            continue
+        if asset_id in seen:
+            errors.append({"id": asset_id, "message": "kode sama dipakai dua kali di daftar ini"})
+            continue
+        seen.add(asset_id)
+        try:
+            async with session.begin_nested():
+                row = (await session.execute(
+                    select(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+                                     fa.c.id_fixed_assets == asset_id, fa.c.status_data == 1)
+                )).first()
+                if row is None:
+                    raise ApiLogicError("aset tidak ditemukan")
+                asset = dict(row._mapping)
+                if int(asset.get("status_otorisasi") or 0) == 1:
+                    raise ApiLogicError("aset sudah berautorisasi")
+                master = str(asset.get("master_acc") or "").strip()
+                _check_acc(accounts, master, "akun aset tetap")
+                if source == master:
+                    raise ApiLogicError(
+                        "sumber akun akuisisi tidak boleh sama dengan akun aset tetap")
+                amount = round(float(asset.get("acquisition_value") or 0), 2)
+                if amount <= 0:
+                    raise ApiLogicError("nilai perolehan aset tidak valid untuk diposting")
+                await set_authorized(session, "fixed_assets", "id_fixed_assets",
+                                     asset_id, user, 1)
+                pkg = await post_pairs(
+                    session, user, tgl=asset.get("acquisition_date") or date.today(),
+                    kode="FAS", no_dok=asset_id,
+                    lines=[(master, source, amount,
+                            f"Akuisisi {asset.get('inventory_name') or asset_id}")],
+                    counter_ref="FASN", prefix="FAS",
+                )
+            authorized.append({"id": asset_id, "no_package": pkg})
+        except Exception as ex:  # per-aset: satu gagal tidak membatalkan sisanya
+            errors.append({"id": asset_id, "message": _short_err(ex)})
+    await commit_or_400(session)
+    return {
+        "ok": not errors,
+        "authorized": authorized,
+        "message": f"{len(authorized)} aset berautorisasi (jurnal FAS posted), "
+                   f"{len(errors)} gagal",
+        "errors": errors,
+    }
 
 
 @router.post("/assets/{asset_id}/authorize")

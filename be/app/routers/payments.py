@@ -304,8 +304,11 @@ async def _clean_lines(session, body, kantor, cabang, pid: str, tt: int, partner
 
     Rules (checked on BOTH create and update): invoice authorized + active,
     right flow type, same partner as the payment header, not fully paid,
-    amount > 0, and per-invoice sum(lines) <= remaining. A line may not edit
-    the payment itself. Returns [(invoice_id, amount)] with duplicates merged.
+    amount > 0, and per-invoice sum(lines) <= remaining. Returns
+    [(invoice_id, amount)] with duplicates merged. NB: no "line == payment id"
+    guard — invoice and payment ids are separate namespaces that merely share
+    the zero-padded format, so payment PAYMT-00001 legitimately allocates to
+    invoice 00001 (the lookup below already pins the line to transaction_invoice).
     """
     lines = body.get("lines")
     if not isinstance(lines, list) or not lines:
@@ -316,8 +319,6 @@ async def _clean_lines(session, body, kantor, cabang, pid: str, tt: int, partner
         inv_id = str((ln or {}).get("id_transaction_invoice") or "").strip()
         if not inv_id:
             raise ApiLogicError(f"baris {i}: invoice wajib dipilih")
-        if inv_id == pid:
-            raise ApiLogicError(f"baris {i}: invoice tidak boleh berupa pembayaran ini sendiri")
         try:
             amount = round(float((ln or {}).get("amount") or 0), 2)
         except (TypeError, ValueError):

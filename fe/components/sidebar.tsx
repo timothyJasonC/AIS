@@ -9,6 +9,7 @@ import {
   Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
   NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark, Wrench, Layers,
   ListChecks, CalendarClock, Tags, MapPin, IdCard, UserRoundCog, PackageSearch,
+  PiggyBank, Wallet, FolderTree, CalendarOff, ListTree, Gauge,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
 import { clearAccess, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
@@ -54,6 +55,7 @@ const NAV: NavSection[] = [
       { label: "Item Order", href: "/inventory/orders", icon: PackageSearch, mod: "inventory" },
       { label: "Item Transfer", href: "/inventory/transfers", icon: Network, mod: "inventory" },
       { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList, mod: "inventory" },
+      { label: "Item Grouping", href: "/inventory/groupings", icon: FolderTree, mod: "inventory" },
     ],
   },
   {
@@ -91,6 +93,11 @@ const NAV: NavSection[] = [
       { label: "Working Area", href: "/setup/working-areas", icon: MapPin, mod: "setup" },
       { label: "Employee", href: "/setup/employees", icon: IdCard, mod: "setup" },
       { label: "Employee Type", href: "/setup/employee-types", icon: UserRoundCog, mod: "setup" },
+      { label: "Budget Department", href: "/setup/budget", icon: PiggyBank, mod: "setup" },
+      { label: "OB Department", href: "/setup/dept-openings", icon: Wallet, mod: "setup" },
+      { label: "Hari Libur (Day-Off)", href: "/setup/day-offs", icon: CalendarOff, mod: "setup" },
+      { label: "Tipe Transaksi", href: "/setup/transaction-types", icon: ListTree, mod: "setup" },
+      { label: "Parameter Sistem", href: "/setup/config", icon: Gauge, mod: "setup" },
       { label: "Users", href: "/setup/users", icon: UserCog, onlyAdmin: true },
     ],
   },

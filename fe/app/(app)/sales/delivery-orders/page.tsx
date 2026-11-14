@@ -9,6 +9,7 @@ export default function DeliveryOrderPage() {
       apiPath="/sales/delivery-orders"
       idParam="IDDeliveryOrder"
       listQuery={{ field1: "IDDeliveryOrder", field2: "All" }}
+      chainSource={{ refField: "IDSalesOrder", apiPath: "/sales/orders", linkCol: "id_sales_order" }}
       headerColumns={[
         { key: "id_delivery_order", label: "Delivery Order No.", className: "font-mono" },
         { key: "delivery_order_date", label: "Date" },
@@ -19,7 +20,21 @@ export default function DeliveryOrderPage() {
       ]}
       headerFields={[
         { key: "IDDeliveryOrder", label: "Delivery Order No. (kosong = otomatis)", readOnly: true, half: true },
-        { key: "IDSalesOrder", label: "Sales Order No.", half: true },
+        {
+          key: "IDSalesOrder",
+          label: "Sales Order No.",
+          type: "select",
+          half: true,
+          // legacy picker (SalesOrder search) used All, not AllAktif — an SO
+          // can spawn several DOs (partial delivery), so don't hide consumed
+          // rows; the BE consumed-mark only labels them 5 (partial) / 4 (full)
+          optionsFrom: {
+            path: "/sales/orders",
+            value: "id_sales_order",
+            label: "id_sales_order",
+            query: { field2: "All" },
+          },
+        },
         { key: "DeliveryOrderDate", label: "Date", type: "date", required: true, half: true },
         { key: "PONumber", label: "PO Number", half: true },
         { key: "ShipmentDate", label: "Shipment Date", type: "date", half: true },

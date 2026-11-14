@@ -19,10 +19,13 @@ const headerFields: FieldDef[] = [
     label: "Purchase Order",
     type: "select",
     half: true,
+    // legacy picker used All — a PO can be received several times (partial
+    // receipt); the BE consumed-mark only labels the PO 5 (partial) / 4 (full)
     optionsFrom: {
       path: "/purchase/orders",
       value: "id_purchase_order",
       label: "id_purchase_order",
+      query: { field2: "All" },
     },
   },
   { key: "ReceiptNo", label: "No. Terima / Resi", half: true },
@@ -83,10 +86,13 @@ const detailFields: FieldDef[] = [
     label: "Reference PO",
     type: "select",
     half: true,
+    // legacy picker used All — a PO can be received several times (partial
+    // receipt); the BE consumed-mark only labels the PO 5 (partial) / 4 (full)
     optionsFrom: {
       path: "/purchase/orders",
       value: "id_purchase_order",
       label: "id_purchase_order",
+      query: { field2: "All" },
     },
   },
   {
@@ -108,6 +114,7 @@ export default function ReceiveItemsPage() {
       apiPath="/purchase/receive-items"
       idParam="IDReceiveItem"
       listQuery={{ field1: "IDReceiveItem", field2: "All" }}
+      chainSource={{ refField: "IDPurchaseOrder", apiPath: "/purchase/orders", linkCol: "id_purchase_order" }}
       headerColumns={headerColumns}
       headerFields={headerFields}
       detailColumns={detailColumns}

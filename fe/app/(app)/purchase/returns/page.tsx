@@ -86,8 +86,8 @@ const detailFields: FieldDef[] = [
   { key: "BasePrice", label: "Harga Dasar", type: "number", half: true },
   { key: "DiscountPercent", label: "Diskon %", type: "number", half: true },
   { key: "DiscountDecimal", label: "Diskon Nominal", type: "number", half: true },
-  { key: "TotalPrice", label: "Total Harga", type: "number", half: true },
-  { key: "TotalVat", label: "Total PPN", type: "number", half: true },
+  { key: "TotalPrice", label: "Total Harga", type: "number", auto: true, half: true },
+  { key: "TotalVat", label: "Total PPN", type: "number", auto: true, half: true },
   {
     key: "IDWarehouse",
     label: "Warehouse",
@@ -124,6 +124,7 @@ export default function PurchaseReturnsPage() {
       apiPath="/purchase/returns"
       idParam="IDPurchaseReturn"
       listQuery={{ field1: "IDPurchaseReturn", field2: "All" }}
+      chainSource={{ refField: "IDTransactionInvoice", apiPath: "/purchase/invoices" }}
       headerColumns={headerColumns}
       headerFields={headerFields}
       detailColumns={detailColumns}

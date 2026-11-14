@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Body, Depends, Query
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db import get_session
@@ -79,6 +79,20 @@ class DocSpec:
     # receive_item rows bump purchase_order_item_details.quantity_received
     # (the legacy receive_item_item_details_create SP kept that column in sync)
     po_received_sync: bool = False
+    # Legacy "*_update_status_aktif_*" consumed-marking (port):
+    # (this doc's header ref col, source table, source id col, mode,
+    #  source details table). Creating / updating / deleting THIS doc (and,
+    # for qty mode, mutating its details) recomputes the source's status_aktif:
+    #   mode ""   : 4 = any live doc of this type links it, else 1
+    #               (so_update_status_aktif_sq, po_update_status_aktif_pq)
+    #   mode "qty": per-item quantity compare (do_update_status_aktif_so,
+    #               ri_update_status_aktif_po): all source lines fully sent
+    #               -> 4, some sent -> 5, none -> 1. "Sent" = sum over THIS
+    #               doc's live details whose header links the source.
+    # Pickers run with field2=AllAktif so a fully-consumed source disappears
+    # from the list — the one2one the legacy app enforced (DO/RI pickers pass
+    # field2=All instead, since partial delivery/receipt is legitimate).
+    consumes: tuple[tuple[str, str, str, str, str], ...] = ()
     # Columns the list endpoint SELECTs (empty -> auto set from the spec, see
     # _auto_list_cols). The list view only renders these + the decoration
     # aliases; the full header row is fetched via GET {path}/{id}.
@@ -370,6 +384,10 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         check_required(spec, values)
         await check_period(session, kantor, values.get(spec.date_col))
         await insert_row(session, spec.table, values, user)
+        if spec.consumes or spec.invoice_type is not None:
+            # legacy *_update_status_aktif_* marking: the source quotation /
+            # order stops being selectable while this doc live-references it
+            await _consumed_touch(session, spec, ident, kantor, cabang)
         await commit_or_400(session)
         return envelope(id_register=ident)
 
@@ -379,13 +397,29 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         user: dict = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ):
+        kantor, cabang = ctx(user)
         values = await map_payload(body, spec.table, None)
         ident = str(values.get(spec.id_col, "") or "").strip()
         if not ident:
             raise ApiLogicError(f"{spec.id_col} is required")
+        prev_map = None
+        if spec.consumes or spec.invoice_type is not None:
+            # capture the old references BEFORE the write so a moved/removed
+            # link frees its old source too
+            tbl = await get_table(spec.table)
+            old = (await session.execute(
+                select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == ident,
+                                  *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ))
+            )).first()
+            prev_map = dict(old._mapping) if old else None
         await update_row(session, spec.table, spec.id_col, ident, values, user,
                          date_field=spec.date_col,
                          extra_where=[await _invoice_cond(spec)] if spec.invoice_type is not None else None)
+        # header discount / include_ppn can change the grand total — recompute
+        # it off the rows (only once rows exist, so header-only drafts survive)
+        await _recalc_totals(session, spec, ident, kantor, cabang, require_lines=True)
+        if spec.consumes or spec.invoice_type is not None:
+            await _consumed_touch(session, spec, ident, kantor, cabang, prev_map=prev_map)
         await commit_or_400(session)
         return envelope(id_register=ident)
 
@@ -395,8 +429,13 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         user: dict = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ):
+        kantor, cabang = ctx(user)
         await soft_delete(session, spec.table, spec.id_col, row_id, user,
                           date_field=spec.date_col, extra_where=[await _invoice_cond(spec)] if spec.invoice_type is not None else None)
+        if spec.consumes or spec.invoice_type is not None:
+            # the soft-deleted row drops out of the status_data=1 count, so
+            # this recomputes the source back to selectable (1)
+            await _consumed_touch(session, spec, row_id, kantor, cabang)
         await commit_or_400(session)
         return envelope(id_register=row_id)
 
@@ -479,6 +518,11 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             await add_detail(session, spec.details_table, spec.id_col, row_id, values, user)
             if spec.po_received_sync:
                 await _bump_po_received(session, values)
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
+            if spec.consumes:
+                # qty-aware consumed (DO→SO, RI→PO) reads these rows, so it
+                # must be recomputed whenever they change
+                await _consumed_touch(session, spec, row_id, kantor, cabang)
             await commit_or_400(session)
             return envelope()
 
@@ -491,8 +535,88 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             kantor, cabang = ctx(user)
             await _require_mutable_header(session, spec, row_id, kantor, cabang)
             await clear_details(session, spec.details_table, spec.id_col, row_id, kantor, cabang)
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
+            if spec.consumes:
+                await _consumed_touch(session, spec, row_id, kantor, cabang)
             await commit_or_400(session)
             return envelope()
+
+        # ---- single detail-row edit / delete (remake convenience, sesi 2026-11-13) ----
+        # Every *_item_details table in this schema has PK (id_kantor, id_cabang,
+        # id_<doc>, id_item), so id_item is the natural row key. Previously the
+        # only correction path was "Kosongkan Detail" + re-add everything.
+        async def _single_detail(row_id: str, item_id: str, kantor: str, cabang: str, session):
+            tbl = await get_table(spec.details_table)
+            if "id_item" not in tbl.c:
+                raise ApiLogicError("table detail dokumen ini tidak memakai id_item sebagai kunci baris")
+            conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id,
+                     tbl.c.id_item == item_id]
+            if "id_cabang" in tbl.c:
+                conds.append(tbl.c.id_cabang == cabang)
+            return tbl, conds, (await session.execute(select(tbl).where(*conds))).first()
+
+        @router.put(f"{path}/{{row_id}}/details/{{item_id}}")
+        async def details_update(
+            row_id: str,
+            item_id: str,
+            body: dict = Body(...),
+            user: dict = Depends(get_current_user),
+            session: AsyncSession = Depends(get_session),
+        ):
+            kantor, cabang = ctx(user)
+            await _require_mutable_header(session, spec, row_id, kantor, cabang)
+            tbl, conds, old = await _single_detail(row_id, item_id, kantor, cabang, session)
+            if old is None:
+                raise ApiLogicError("baris detail tidak ditemukan")
+            values = await map_payload(body, spec.details_table, None)
+            values.pop(spec.id_col, None)
+            values.pop("id_item", None)  # key stays — edit values only
+            from .service import _coerce_values
+            clean = _coerce_values(tbl, {k: v for k, v in values.items() if k in tbl.c})
+            if clean:
+                await session.execute(update(tbl).where(*conds).values(**clean))
+            if spec.po_received_sync:
+                old_q = float(getattr(old, "quantity", 0) or 0)
+                new_q = clean.get("quantity", old_q)
+                try:
+                    new_q = float(new_q or 0)
+                except (TypeError, ValueError):
+                    new_q = old_q
+                delta = new_q - old_q
+                po = getattr(old, "id_purchase_order", None) or values.get("id_purchase_order")
+                if delta:
+                    await _bump_po_received(session, {"id_purchase_order": po,
+                                                      "id_item": item_id, "quantity": delta})
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
+            if spec.consumes:
+                await _consumed_touch(session, spec, row_id, kantor, cabang)
+            await commit_or_400(session)
+            return envelope(id_register=item_id)
+
+        @router.delete(f"{path}/{{row_id}}/details/{{item_id}}")
+        async def details_delete_one(
+            row_id: str,
+            item_id: str,
+            user: dict = Depends(get_current_user),
+            session: AsyncSession = Depends(get_session),
+        ):
+            kantor, cabang = ctx(user)
+            await _require_mutable_header(session, spec, row_id, kantor, cabang)
+            tbl, conds, old = await _single_detail(row_id, item_id, kantor, cabang, session)
+            if old is None:
+                raise ApiLogicError("baris detail tidak ditemukan")
+            if spec.po_received_sync:
+                q = float(getattr(old, "quantity", 0) or 0)
+                po = getattr(old, "id_purchase_order", None)
+                if q:
+                    await _bump_po_received(session, {"id_purchase_order": po,
+                                                      "id_item": item_id, "quantity": -q})
+            await session.execute(tbl.delete().where(*conds))
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
+            if spec.consumes:
+                await _consumed_touch(session, spec, row_id, kantor, cabang)
+            await commit_or_400(session)
+            return envelope(id_register=item_id)
 
     if spec.other_fees_table:
         @router.get(f"{path}/{{row_id}}/other-fees")
@@ -520,7 +644,22 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             kantor, cabang = ctx(user)
             await _require_mutable_header(session, spec, row_id, kantor, cabang)
             values = await map_payload(body, spec.other_fees_table, None)
+            # the legacy ASP.NET grid sent GlAccountName along; the remake FE
+            # only picks the account, so resolve the name server-side
+            otbl = await get_table(spec.other_fees_table)
+            if "gl_account_name" in otbl.c and not str(values.get("gl_account_name") or "").strip():
+                acc = str(values.get("gl_account") or "").strip()
+                if acc:
+                    sg = await get_table("setup_gl_master")
+                    nm = (await session.execute(
+                        select(sg.c.account_name).where(
+                            sg.c.id_kantor == kantor, sg.c.account_no == acc,
+                            sg.c.status_data == 1).limit(1)
+                    )).scalar()
+                    if nm:
+                        values["gl_account_name"] = nm
             await add_detail(session, spec.other_fees_table, spec.id_col, row_id, values, user)
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
             await commit_or_400(session)
             return envelope()
 
@@ -533,6 +672,7 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             kantor, cabang = ctx(user)
             await _require_mutable_header(session, spec, row_id, kantor, cabang)
             await clear_details(session, spec.other_fees_table, spec.id_col, row_id, kantor, cabang)
+            await _recalc_totals(session, spec, row_id, kantor, cabang)
             await commit_or_400(session)
             return envelope()
 
@@ -580,6 +720,225 @@ async def _invoice_cond(spec: DocSpec):
         return None
     tbl = await get_table(spec.table)
     return tbl.c.transaction_type == spec.invoice_type
+
+
+# transaction_invoice: which table each reference_form_type points at, per
+# transaction_type (1 sales / 2 purchase). Mirrors legacy
+# ti_update_status_aktif_so_do_po_ri's IF branches.
+INVOICE_SOURCE = {
+    "SO": ("sales_order", "id_sales_order"),
+    "DO": ("delivery_order", "id_delivery_order"),
+    "PO": ("purchase_order", "id_purchase_order"),
+    "RI": ("receive_item", "id_receive_item"),
+}
+
+
+async def _set_status_aktif(session, src_table: str, src_id_col: str, src_id: str,
+                            kantor: str, cabang: str, value: int) -> None:
+    st = await get_table(src_table)
+    await session.execute(
+        update(st)
+        .where(st.c[src_id_col] == src_id,
+               *( [st.c.id_kantor == kantor] if "id_kantor" in st.c else [] ),
+               *( [st.c.id_cabang == cabang] if "id_cabang" in st.c else [] ))
+        .values(status_aktif=value)
+    )
+
+
+async def _recompute_consumed(session, spec: DocSpec, kantor: str, cabang: str,
+                              src_table: str, src_id_col: str, src_id: str,
+                              count_stmt_conds: list) -> None:
+    """Port of the legacy consumed-marking (mode ""): status_aktif=4 while ANY
+    live (status_data=1) downstream doc still references the source, else back
+    to 1. Recompute-based (not set-once) so deleting/editing the downstream doc
+    frees the source again — exactly how the SP helpers behaved."""
+    n = await session.scalar(
+        select(func.count()).select_from(await get_table(spec.table)).where(*count_stmt_conds)
+    ) or 0
+    await _set_status_aktif(session, src_table, src_id_col, src_id, kantor, cabang,
+                            4 if n else 1)
+
+
+async def _recompute_consumed_qty(session, spec: DocSpec, kantor: str, cabang: str,
+                                  src_table: str, src_id_col: str, src_id: str,
+                                  ref_col: str, src_details_table: str) -> None:
+    """do_update_status_aktif_so / ri_update_status_aktif_po port: compare each
+    source detail line's quantity against the qty THIS doc type has sent for
+    that item (summed over live headers that link the source).
+      all lines fully sent -> 4, at least one line partially sent -> 5, else 1."""
+    dt = await get_table(spec.details_table)
+    hdr = await get_table(spec.table)
+    sent = (
+        select(dt.c.id_item, func.sum(dt.c.quantity).label("sent"))
+        .select_from(dt.join(
+            hdr, and_(hdr.c[spec.id_col] == dt.c[spec.id_col],
+                      hdr.c.id_kantor == kantor, hdr.c.status_data == 1,
+                      *( [hdr.c.id_cabang == cabang] if "id_cabang" in hdr.c else [] ))))
+        .where(hdr.c[ref_col] == src_id,
+               *( [dt.c.id_kantor == kantor] if "id_kantor" in dt.c else [] ))
+        .group_by(dt.c.id_item)
+        .subquery()
+    )
+    sd = await get_table(src_details_table)
+    total, full, any_sent = (await session.execute(
+        select(func.count(),
+               func.sum(case((sd.c.quantity <= func.coalesce(sent.c.sent, 0), 1), else_=0)),
+               func.sum(case((func.coalesce(sent.c.sent, 0) > 0, 1), else_=0)))
+        .select_from(sd.outerjoin(sent, sd.c.id_item == sent.c.id_item))
+        .where(sd.c[src_id_col] == src_id,
+               *( [sd.c.id_kantor == kantor] if "id_kantor" in sd.c else [] ))
+    )).one()
+    value = 1 if not total else (4 if full == total else (5 if any_sent else 1))
+    await _set_status_aktif(session, src_table, src_id_col, src_id, kantor, cabang, value)
+
+
+async def _consumed_touch(session, spec: DocSpec, row_id: str, kantor: str, cabang: str,
+                          prev_map: dict | None = None) -> None:
+    """Recompute consumed flags for every source this document references.
+    Called after create / update / soft-delete of the downstream document.
+
+    prev_map: header mapping captured BEFORE an update. Sources the row used to
+    point at are recomputed too — editing a downstream doc's reference frees
+    the old source (and it falls back to 1 when no other live doc needs it).
+    Soft-deleted rows are skipped by the status_data=1 count filter, and the
+    row itself is still present after a soft delete, so the same read works."""
+    tbl = await get_table(spec.table)
+    hdr = (await session.execute(
+        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id,
+                          *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ))
+    )).first()
+    if hdr is None and prev_map is None:
+        return
+    hm = dict(hdr._mapping) if hdr else dict(prev_map)
+    pm = dict(prev_map or {})
+
+    for ref_col, source_table, source_id_col, mode, src_details in spec.consumes:
+        # {current, previous} — when an update moved the link, free the old one
+        for src_id in {str(hm.get(ref_col) or "").strip(),
+                       str(pm.get(ref_col) or "").strip()} - {""}:
+            if mode == "qty":
+                await _recompute_consumed_qty(
+                    session, spec, kantor, cabang, source_table, source_id_col,
+                    src_id, ref_col, src_details)
+            else:
+                await _recompute_consumed(
+                    session, spec, kantor, cabang, source_table, source_id_col, src_id,
+                    count_stmt_conds=[
+                        tbl.c[ref_col] == src_id,
+                        tbl.c.status_data == 1,
+                        *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ),
+                        *( [tbl.c.id_kantor == kantor] if "id_kantor" in tbl.c else [] ),
+                    ],
+                )
+
+    if spec.invoice_type is not None:
+        it = await get_table("transaction_invoice")
+        pairs = {(str(hm.get("id_reference_form") or "").strip(),
+                  str(hm.get("reference_form_type") or "").strip().upper()),
+                 (str(pm.get("id_reference_form") or "").strip(),
+                  str(pm.get("reference_form_type") or "").strip().upper())}
+        for ref, ftype in pairs:
+            pair = INVOICE_SOURCE.get(ftype)
+            if not ref or pair is None:
+                continue
+            src_table, src_id_col = pair
+            await _recompute_consumed(
+                session, spec, kantor, cabang, src_table, src_id_col, ref,
+                count_stmt_conds=[
+                    it.c.id_kantor == kantor, it.c.id_cabang == cabang,
+                    it.c.transaction_type == spec.invoice_type,
+                    it.c.reference_form_type == ftype,
+                    it.c.id_reference_form == ref,
+                    it.c.status_data == 1,
+                ],
+            )
+
+
+async def _recalc_totals(session, spec: DocSpec, row_id: str, kantor: str, cabang: str,
+                         *, require_lines: bool = False) -> None:
+    """Port of the legacy client-side total math (CalculateFinalSuItemTotal /
+    CalculateFinalotherCost / CalculateFinalSubtotal / CalculateFinalGrandTotal
+    in the ASP.NET pages — the SPs never computed these):
+      subtotal    = Σ detail.total_price + Σ other_fees.price
+      total_vat   = Σ detail.total_vat
+      grand_total = subtotal − header discount + total_vat
+                    (vat NOT added when include_ppn=1: price already tax-inclusive)
+                    clamped >= 0 exactly like the legacy
+      total_cost  = Σ detail.item_cost
+    Runs after EVERY detail/other-fee mutation and after a header PUT, so money
+    columns can never drift from the rows — invoice JINV/PINV posting, recon and
+    dashboard all read these columns. Docs without money columns (delivery
+    order, receive item, inventory docs) are skipped by the column guard.
+
+    require_lines: for header PUT we must NOT zero a header-only document that
+    carries hand-entered totals and has no rows yet — only recompute once rows
+    exist. Detail/fee mutations always recompute (clearing rows legitimately
+    zeroes the header)."""
+    if not spec.details_table:
+        return
+    tbl = await get_table(spec.table)
+    if not any(c in tbl.c for c in ("subtotal", "total_vat", "grand_total", "total_cost")):
+        return
+
+    def where_on(t, extra: list | None = None):
+        w = [t.c.id_kantor == kantor, t.c[spec.id_col] == row_id]
+        if "id_cabang" in t.c:
+            w.append(t.c.id_cabang == cabang)
+        return w + (extra or [])
+
+    hdr = (await session.execute(select(tbl).where(*where_on(tbl)))).first()
+    if hdr is None:
+        return
+    hm = hdr._mapping
+
+    dt = await get_table(spec.details_table)
+    dconds = where_on(dt)
+
+    if require_lines and not await session.scalar(
+        select(func.count()).select_from(dt).where(*dconds)
+    ):
+        return
+
+    async def dsum(col: str) -> float:
+        if col not in dt.c:
+            return 0.0
+        return float(await session.scalar(
+            select(func.coalesce(func.sum(dt.c[col]), 0)).where(*dconds)
+        ) or 0)
+
+    lines = await dsum("total_price")
+    vat = await dsum("total_vat")
+    cost = await dsum("item_cost")
+
+    fees = 0.0
+    if spec.other_fees_table:
+        ot = await get_table(spec.other_fees_table)
+        fees = float(await session.scalar(
+            select(func.coalesce(func.sum(ot.c.price), 0)).where(*where_on(ot))
+        ) or 0)
+
+    subtotal = round(lines + fees, 2)
+    # legacy preferred the % discount and recomputed the nominal from it; fall
+    # back to a stored nominal discount when no percent is set
+    disc = 0.0
+    if "discount_percent" in tbl.c and hm.get("discount_percent"):
+        disc = float(hm.discount_percent) * subtotal / 100.0
+    elif "discount_decimal" in tbl.c and hm.get("discount_decimal"):
+        disc = float(hm.discount_decimal)
+    tax_inclusive = "include_ppn" in tbl.c and int(hm.get("include_ppn") or 0) == 1
+    grand = max(round(subtotal - disc + (0.0 if tax_inclusive else vat), 2), 0.0)
+
+    vals: dict = {}
+    if "subtotal" in tbl.c:
+        vals["subtotal"] = subtotal
+    if "total_vat" in tbl.c:
+        vals["total_vat"] = round(vat, 2)
+    if "grand_total" in tbl.c:
+        vals["grand_total"] = grand
+    if "total_cost" in tbl.c:
+        vals["total_cost"] = round(cost, 2)
+    if vals:
+        await session.execute(update(tbl).where(*where_on(tbl)).values(**vals))
 
 
 def check_required(spec: DocSpec, values: dict) -> None:

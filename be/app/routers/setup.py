@@ -56,7 +56,11 @@ async def _list(
     """Slim paginated list: returns (rows, total). `columns` projects the
     SELECT down to the columns the grid/form read (None = full row)."""
     tbl = await get_table(path_table)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.status_data == 1]
+    conds = [tbl.c.id_kantor == kantor]
+    # setup_day_off (dan warisan lain yang sama) tidak punya status_data —
+    # filter soft-delete cuma boleh dipasang kalau kolomnya ada
+    if "status_data" in tbl.c:
+        conds.append(tbl.c.status_data == 1)
     if not kantor_only and "id_cabang" in tbl.c:
         conds.append(tbl.c.id_cabang == cabang)
     if field2 == "AllAktif":

@@ -7,10 +7,16 @@ import { DocPage } from "@/components/doc";
 export default function SalesInvoicePage() {
   return (
     <DocPage
+      otherFees
       title="Sales Invoice"
       apiPath="/sales/invoices"
       idParam="IDTransactionInvoice"
       listQuery={{ field1: "IDTransactionInvoice", field2: "All" }}
+      chainSource={{
+        refField: "IDReferenceForm",
+        typeField: "ReferenceFormType",
+        typeMap: { SO: "/sales/orders", DO: "/sales/delivery-orders" },
+      }}
       headerColumns={[
         { key: "id_transaction_invoice", label: "Invoice No.", className: "font-mono" },
         { key: "transaction_invoice_date", label: "Invoice Date" },
@@ -24,7 +30,19 @@ export default function SalesInvoicePage() {
       ]}
       headerFields={[
         { key: "IDTransactionInvoice", label: "Sales Invoice No. (kosong = otomatis)", readOnly: true, half: true },
-        { key: "IDReferenceForm", label: "Reference Form No.", half: true },
+        {
+          key: "IDReferenceForm",
+          label: "Reference Form No.",
+          type: "select",
+          half: true,
+          dynamicFrom: {
+            field: "ReferenceFormType",
+            map: {
+              SO: { path: "/sales/orders", value: "id_sales_order", label: "id_sales_order" },
+              DO: { path: "/sales/delivery-orders", value: "id_delivery_order", label: "id_delivery_order" },
+            },
+          },
+        },
         {
           key: "ReferenceFormType",
           label: "Reference Form Type",
@@ -65,11 +83,11 @@ export default function SalesInvoicePage() {
         { key: "TaxTransactionType", label: "Tax Transaction Type", half: true },
         { key: "TaxInvoiceDate", label: "Tax Invoice Date", type: "date", half: true },
         { key: "TaxInvoiceNo", label: "Tax Invoice No", half: true },
-        { key: "TotalItem", label: "Total Item", type: "number", half: true },
-        { key: "TotalCost", label: "Total Cost", type: "number", half: true },
-        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
-        { key: "GrandTotal", label: "Grand Total", type: "number", half: true },
+        { key: "TotalItem", label: "Total Item", type: "number", auto: true, half: true },
+        { key: "TotalCost", label: "Total Cost", type: "number", auto: true, half: true },
+        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", auto: true, half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
+        { key: "GrandTotal", label: "Grand Total", type: "number", auto: true, half: true },
         { key: "Deskripsi", label: "Description", type: "textarea" },
         { key: "StatusAktif", label: "Status", type: "checkbox" },
       ]}
@@ -102,8 +120,8 @@ export default function SalesInvoicePage() {
         { key: "Price", label: "Price", type: "number", half: true },
         { key: "DiscountPercent", label: "Discount (%)", type: "number", half: true },
         { key: "DiscountDecimal", label: "Discount", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
-        { key: "TotalPrice", label: "Total Price", type: "number", half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
+        { key: "TotalPrice", label: "Total Price", type: "number", auto: true, half: true },
         {
           key: "IDDepartment",
           label: "Department",

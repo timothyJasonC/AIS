@@ -15,9 +15,10 @@ from .core.config import settings
 from .core.db import close_engine, get_session_factory, init_engine
 from .core.seed import seed
 from .core.service import ApiLogicError, envelope
-from .routers import (assets, auth, cashbook, inventory, io, journal, masters,
-                      payments, purchase, recon, reports, sales, setup,
-                      trial_balance)
+from .routers import (assets, auth, budget, cashbook, dayoff, inventory, io,
+                      item_grouping, journal, masters, payments, purchase,
+                      recon, reports, sales, setup, sysconfig, trial_balance,
+                      trx_type)
 
 
 @asynccontextmanager
@@ -99,6 +100,12 @@ app.include_router(recon.router, prefix="/api", tags=["recon"])
 app.include_router(assets.router, prefix="/api", tags=["assets"])
 app.include_router(trial_balance.router, prefix="/api", tags=["trial-balance"])
 app.include_router(cashbook.router, prefix="/api", tags=["cashbook"])
+# --- parity batch 2026-11-13 (PROGRESS "Sisa kerja" #5 + GlobalParam) ---
+app.include_router(budget.router, prefix="/api", tags=["budget"])
+app.include_router(item_grouping.router, prefix="/api", tags=["item-grouping"])
+app.include_router(dayoff.router, prefix="/api", tags=["day-off"])
+app.include_router(trx_type.router, prefix="/api", tags=["transaction-types"])
+app.include_router(sysconfig.router, prefix="/api", tags=["system-config"])
 
 
 @app.get("/api/health")

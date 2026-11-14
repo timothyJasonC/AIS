@@ -78,8 +78,8 @@ const detailFields: FieldDef[] = [
   { key: "Price", label: "Harga Satuan", type: "number", required: true, half: true },
   { key: "DiscountPercent", label: "Diskon %", type: "number", half: true },
   { key: "DiscountDecimal", label: "Diskon Nominal", type: "number", half: true },
-  { key: "TotalPrice", label: "Total Harga", type: "number", half: true },
-  { key: "TotalVat", label: "Total PPN", type: "number", half: true },
+  { key: "TotalPrice", label: "Total Harga", type: "number", auto: true, half: true },
+  { key: "TotalVat", label: "Total PPN", type: "number", auto: true, half: true },
   {
     key: "Taxable",
     label: "Kena PPN",

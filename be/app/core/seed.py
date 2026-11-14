@@ -10,7 +10,10 @@ usable on a blank prod DB ("kosongan"):
 - default COA template in setup_gl_master (classes 1 Aset, 2 Kewajiban,
   3 Modal, 4 Pendapatan, 5 HPP, 6 Beban — only when the kantor has none;
   a company that imports its own COA numbering never sees this);
-- ref_umum_detil labels 00001/00002/00024 used by list decorations.
+- ref_umum_detil labels 00001/00002/00024 used by list decorations;
+- consumed-marks (status_aktif 4/5) backfilled from live documents, so rows
+  created before doc_crud's *_update_status_aktif_* port line up with the
+  picker rules (see _backfill_consumed_marks).
 
 Demo data (customers, documents, journals) is intentionally NOT here —
 run `python -m app.scripts.seed_demo` separately to get a populated app.
@@ -61,6 +64,10 @@ REF_LABELS = [
     # covered by the dictionary itself; the old "1"/"2" rows here were bogus.
     ("00001", "1", "Aktif"),
     ("00001", "0", "Non-Aktif"),
+    # consumed-marks written by the *_update_status_aktif_* port (legacy left
+    # these codes unlabeled; keterangan_status_aktif rendered blank)
+    ("00001", "4", "Telah Digunakan"),
+    ("00001", "5", "Sebagian Diproses"),
     ("00002", "1", "Otorisasi"),
     ("00002", "0", "Belum Otorisasi"),
 ]
@@ -120,6 +127,7 @@ async def seed() -> None:
         await _seed_ref_penempatan(session)
         await _seed_ref_lokasi(session)
         await _seed_employee_types(session, {o.id_kantor for o in offices})
+        await _backfill_consumed_marks(session)
         await session.commit()
 
 
@@ -264,6 +272,110 @@ async def _seed_ref_lokasi(session) -> None:
             row["Update_Date"] = dt.datetime(2017, 1, 1)
             row["Versi"] = "1.00"
             await session.execute(insert(tbl).values(row))
+
+
+# Consumed-mark backfill (status_aktif 4/5) — same recomputation rules as
+# doc_crud's port of the legacy *_update_status_aktif_* SPs, applied once over
+# rows created before that port existed. Pure recompute from live documents,
+# so it is idempotent and never touches manually-deactivated rows (0).
+_CONSUMED_BACKFILL = [
+    # quotations: 4 while any live SO references them
+    """
+    UPDATE sales_quotation q SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM sales_order so
+        WHERE so.status_data = 1 AND so.id_kantor = q.id_kantor
+          AND so.id_cabang = q.id_cabang AND so.id_sales_quotation = q.id_sales_quotation
+    ) THEN 4 ELSE 1 END
+    WHERE q.status_aktif IN (1,4,5)
+    """,
+    """
+    UPDATE purchase_quotation q SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM purchase_order po
+        WHERE po.status_data = 1 AND po.id_kantor = q.id_kantor
+          AND po.id_cabang = q.id_cabang AND po.id_purchase_quotation = q.id_purchase_quotation
+    ) THEN 4 ELSE 1 END
+    WHERE q.status_aktif IN (1,4,5)
+    """,
+    # SO/PO: billed wins (last writer, like legacy); else the qty-aware state
+    # from live DO/RI detail lines: fully delivered/received -> 4, partial -> 5
+    """
+    UPDATE sales_order so SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM transaction_invoice ti
+        WHERE ti.status_data = 1 AND ti.transaction_type = 1
+          AND ti.reference_form_type = 'SO' AND ti.id_kantor = so.id_kantor
+          AND ti.id_cabang = so.id_cabang AND ti.id_reference_form = so.id_sales_order
+    ) THEN 4 ELSE COALESCE((SELECT CASE WHEN agg.total > 0 AND agg.fulln = agg.total THEN 4
+                                       WHEN agg.anysent > 0 THEN 5 ELSE 1 END
+        FROM (SELECT COUNT(*) AS total,
+                     SUM(CASE WHEN sd.quantity <= COALESCE(s.sent,0) THEN 1 ELSE 0 END) AS fulln,
+                     SUM(CASE WHEN COALESCE(s.sent,0) > 0 THEN 1 ELSE 0 END) AS anysent
+              FROM sales_order_item_details sd
+              LEFT JOIN (SELECT dt.id_kantor, dt.id_cabang, d.id_sales_order, dt.id_item,
+                                SUM(dt.quantity) AS sent
+                         FROM delivery_order_item_details dt
+                         JOIN delivery_order d
+                           ON d.id_kantor = dt.id_kantor AND d.id_cabang = dt.id_cabang
+                          AND d.id_delivery_order = dt.id_delivery_order AND d.status_data = 1
+                         GROUP BY 1,2,3,4) s
+                ON s.id_kantor = sd.id_kantor AND s.id_cabang = sd.id_cabang
+               AND s.id_item = sd.id_item AND s.id_sales_order = sd.id_sales_order
+              WHERE sd.id_kantor = so.id_kantor AND sd.id_cabang = so.id_cabang
+                AND sd.id_sales_order = so.id_sales_order) agg), 1)
+    END
+    WHERE so.status_aktif IN (1,4,5)
+    """,
+    """
+    UPDATE purchase_order po SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM transaction_invoice ti
+        WHERE ti.status_data = 1 AND ti.transaction_type = 2
+          AND ti.reference_form_type = 'PO' AND ti.id_kantor = po.id_kantor
+          AND ti.id_cabang = po.id_cabang AND ti.id_reference_form = po.id_purchase_order
+    ) THEN 4 ELSE COALESCE((SELECT CASE WHEN agg.total > 0 AND agg.fulln = agg.total THEN 4
+                                        WHEN agg.anysent > 0 THEN 5 ELSE 1 END
+        FROM (SELECT COUNT(*) AS total,
+                     SUM(CASE WHEN pd.quantity <= COALESCE(s.sent,0) THEN 1 ELSE 0 END) AS fulln,
+                     SUM(CASE WHEN COALESCE(s.sent,0) > 0 THEN 1 ELSE 0 END) AS anysent
+              FROM purchase_order_item_details pd
+              LEFT JOIN (SELECT rt.id_kantor, rt.id_cabang, r.id_purchase_order, rt.id_item,
+                                SUM(rt.quantity) AS sent
+                         FROM receive_item_item_details rt
+                         JOIN receive_item r
+                           ON r.id_kantor = rt.id_kantor AND r.id_cabang = rt.id_cabang
+                          AND r.id_receive_item = rt.id_receive_item AND r.status_data = 1
+                         GROUP BY 1,2,3,4) s
+                ON s.id_kantor = pd.id_kantor AND s.id_cabang = pd.id_cabang
+               AND s.id_item = pd.id_item AND s.id_purchase_order = pd.id_purchase_order
+              WHERE pd.id_kantor = po.id_kantor AND pd.id_cabang = po.id_cabang
+                AND pd.id_purchase_order = po.id_purchase_order) agg), 1)
+    END
+    WHERE po.status_aktif IN (1,4,5)
+    """,
+    # DO/RI: only ever marked when invoiced (invoice branch); clear stale 4s
+    """
+    UPDATE delivery_order d SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM transaction_invoice ti
+        WHERE ti.status_data = 1 AND ti.transaction_type = 1
+          AND ti.reference_form_type = 'DO' AND ti.id_kantor = d.id_kantor
+          AND ti.id_cabang = d.id_cabang AND ti.id_reference_form = d.id_delivery_order
+    ) THEN 4 WHEN d.status_aktif = 4 THEN 1 ELSE d.status_aktif END
+    WHERE d.status_aktif IN (1,4,5)
+    """,
+    """
+    UPDATE receive_item r SET status_aktif = CASE WHEN EXISTS (
+        SELECT 1 FROM transaction_invoice ti
+        WHERE ti.status_data = 1 AND ti.transaction_type = 2
+          AND ti.reference_form_type = 'RI' AND ti.id_kantor = r.id_kantor
+          AND ti.id_cabang = r.id_cabang AND ti.id_reference_form = r.id_receive_item
+    ) THEN 4 WHEN r.status_aktif = 4 THEN 1 ELSE r.status_aktif END
+    WHERE r.status_aktif IN (1,4,5)
+    """,
+]
+
+
+async def _backfill_consumed_marks(session) -> None:
+    conn = await session.connection()
+    for sql in _CONSUMED_BACKFILL:
+        await conn.exec_driver_sql(sql)
 
 
 async def _seed_employee_types(session, kantor_codes) -> None:

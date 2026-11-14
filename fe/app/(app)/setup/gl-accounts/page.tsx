@@ -33,7 +33,15 @@ export default function GlAccountsPage() {
         },
         { key: "AccountClass", label: "Kelas Akun", type: "select", refCode: "00003", half: true },
         { key: "AccountName", label: "Nama Akun", required: true, half: true },
-        { key: "NormalBalance", label: "Saldo Normal", type: "select", refCode: "00006", half: true },
+        // Kolom normal_balance menyimpan "D"/"C" (bukan kode ref 00006 yang
+        // 1/2 — bug lama: prefill select selalu kosong, lihat PROGRESS §5).
+        {
+          key: "NormalBalance", label: "Saldo Normal", type: "select", half: true,
+          options: [
+            { value: "D", label: "D — Debit" },
+            { value: "C", label: "C — Kredit" },
+          ],
+        },
         { key: "GLValue", label: "GL Value", type: "select", refCode: "00005", half: true },
         { key: "AccountFlag", label: "Flag Akun", type: "select", refCode: "00004", half: true },
         { key: "GLDeskripsi", label: "Deskripsi", type: "textarea" },

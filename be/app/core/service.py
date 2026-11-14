@@ -340,7 +340,11 @@ async def list_rows(session, table: str, kantor: str, cabang: str, *,
     1-based; returns the envelope {"rows", "total", "page", "page_size"}.
     """
     tbl = await get_table(table)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.status_data == 1]
+    conds = [tbl.c.id_kantor == kantor]
+    # tabel legacy tertentu (setup_day_off dsb.) tidak punya status_data —
+    # jangan filter soft-delete kalau kolomnya memang tidak ada
+    if "status_data" in tbl.c:
+        conds.append(tbl.c.status_data == 1)
     if cabang_scoped and "id_cabang" in tbl.c:
         conds.append(tbl.c.id_cabang == cabang)
     if hide_inactive and "status_aktif" in tbl.c:

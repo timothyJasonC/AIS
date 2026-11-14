@@ -51,6 +51,20 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
     "setup_department": {"DeskripsiDepartment": "deskripsi"},
     "setup_taxes": {"DeskripsiTaxes": "deskripsi"},
     "setup_gl_master": {"AccountNumber": "account_no", "GLValue": "gl_value", "GLDeskripsi": "deskripsi"},
+    "setup_transaksi": {
+        "KeteranganTrx": "keterangan", "DeskripsiTrx": "deskripsi",
+        "ModulDebit": "modul_debit", "ModulCredit": "modul_credit",
+        "AccDebit": "acc_debit", "AccCredit": "acc_credit",
+        "LimitDebit": "limit_debit", "LimitCredit": "limit_credit",
+        "CetakValidasi": "cetak_validasi", "CetakSlip": "cetak_slip",
+        "NarasiTrx": "narasi_trx", "JenisTrx": "jenis_trx",
+    },
+    "system_config": {
+        "NumVal_1": "numval_1", "NumVal_2": "numval_2",
+        "TextVal_1": "textval_1", "TextVal_2": "textval_2",
+        "DecimalVal_1": "decimalval_1", "DecimalVal_2": "decimalval_2",
+        "Description": "description",
+    },
     "bank_account": {
         "AccountNo": "account_no",
         "NamaPemilik": "nama_pemilik",

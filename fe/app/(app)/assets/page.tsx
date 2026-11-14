@@ -6,10 +6,17 @@
 // Jalankan Depresiasi (satu jurnal DEPR per aset, garis lurus) -> Disposisi
 // (jurnal DSP; laba ke 4102 / rugi ke 6102). Edit & Hapus hanya selama aset
 // belum berautorisasi. Klik baris = detail + riwayat penyusutan.
+// Batch: Export (xlsx daftar, filter = search halaman), Import massal
+// (.xlsx/.csv via /assets/import — baris valid masuk BELUM berautorisasi),
+// dan Otorisasi Massal via centang baris (POST /assets/bulk/authorize —
+// TANPA depresiasi otomatis; jalankan Depresiasi sendiri bila perlu).
+// Gate tombol: Export/Import butuh level write, bulk authorize level
+// authorize (BE middleware ikut menagih di /api/assets/*).
 
-import { BadgeCheck, BadgeX, Banknote, Pencil, Play, Plus, Search, Trash2, TrendingDown } from "lucide-react";
+import { BadgeCheck, BadgeX, Banknote, Download, Pencil, Play, Plus, Search, ShieldCheck, Trash2, TrendingDown, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, apiBlob, apiUpload, saveBlob } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
@@ -540,6 +547,178 @@ function DepreciationDialog({
     </Dialog>
   );
 }
+// ------------------------------------------------------- import (batch, file)
+
+function ImportDialog({
+  open,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setFile(null);
+      setResult(null);
+      setError("");
+    }
+  }, [open]);
+
+  const submit = async () => {
+    if (!file) return setError("Pilih file .xlsx atau .csv dulu.");
+    setError("");
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await apiUpload("/assets/import", form);
+      setResult(res);
+      if (res.ok) setFile(null);
+      onDone();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Import Aset Massal (.xlsx / .csv)" wide>
+      <p className="text-sm text-slate-500 -mt-1">
+        Pakai header hasil tombol Export (bisa diolah balik lalu diimpor lagi), atau nama kolom Indonesia:
+        <b> kode aset, nama aset, tanggal perolehan, harga perolehan, masa manfaat, master_acc</b> (+ opsional:
+        residual, akun akumulasi/beban, tipe aset, departemen, deskripsi). Baris valid langsung masuk sebagai aset
+        BELUM berautorisasi — jurnal akuisisi (FAS) tetap lewat tombol Otorisasi, dan baris gagal tidak membatalkan
+        baris lain.
+      </p>
+      <div className="mt-3">
+        <Field label="File" required>
+          <input
+            type="file"
+            accept=".xlsx,.csv"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            className="w-full text-sm border border-slate-300 rounded-md px-2 py-2"
+          />
+        </Field>
+      </div>
+      {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2 mt-3">{error}</p>}
+      {result && (
+        <div className={`mt-3 text-sm border rounded p-3 ${result.ok ? "bg-green-50 border-green-200" : "bg-amber-50 border-amber-200"}`}>
+          <p className={result.ok ? "text-green-800" : "text-amber-800"}>{result.message}</p>
+          {!!result.unknown_columns?.length && (
+            <p className="text-xs text-slate-500 mt-1">Kolom tak dikenal (diabaikan): {result.unknown_columns.join(", ")}</p>
+          )}
+          {!!result.errors?.length && (
+            <div className="mt-2 text-red-700">
+              <p className="font-medium">Baris ditolak:</p>
+              <ul className="list-disc ml-5">
+                {result.errors.map((er: any, i: number) => (
+                  <li key={i}>
+                    baris {er.row}: {er.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex justify-end gap-2 mt-4">
+        <Button variant="secondary" onClick={onClose}>Tutup</Button>
+        <Button onClick={submit} disabled={busy || !file}>{busy ? "Mengimpor..." : "Import"}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+// -------------------------------------------------------- authorize (bulk)
+
+function BulkAuthorizeDialog({
+  open,
+  ids,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  ids: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [source, setSource] = useState("1101");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setSource("1101");
+      setResult(null);
+      setError("");
+    }
+  }, [open]);
+
+  const submit = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const res = await api("/assets/bulk/authorize", {
+        method: "POST",
+        body: { ids, source_account: source },
+      });
+      setResult(res);
+      onDone();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title={`Otorisasi Massal (${ids.length} aset)`} wide>
+      <p className="text-sm text-slate-600 -mt-1">
+        Tiap aset memposting jurnal akuisisi (FAS): debit akun aset tetap masing-masing, kredit sumber akun di
+        bawah. Satu aset gagal tidak membatalkan sisanya — error dilaporkan per aset.
+        <b> Depresiasi TIDAK otomatis dijalankan</b> (deviasi safety dari SP legacy); jalankan tombol Depresiasi
+        terpisah bila perlu.
+      </p>
+      <div className="mt-3">
+        <Field label="Sumber Akun Akuisisi (dipakai semua aset, default 1101 Kas)" required>
+          <GlSelect value={source} onChange={setSource} initialLabel="Kas" className="w-full" />
+        </Field>
+      </div>
+      {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2 mt-3">{error}</p>}
+      {result && (
+        <div className={`mt-3 text-sm border rounded p-3 ${result.ok ? "bg-green-50 border-green-200" : "bg-amber-50 border-amber-200"}`}>
+          <p className={result.ok ? "text-green-800" : "text-amber-800"}>{result.message}</p>
+          {!!result.errors?.length && (
+            <div className="mt-2 text-red-700">
+              <p className="font-medium">Gagal:</p>
+              <ul className="list-disc ml-5">
+                {result.errors.map((er: any, i: number) => (
+                  <li key={i}>
+                    {er.id}: {er.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex justify-end gap-2 mt-4">
+        <Button variant="secondary" onClick={onClose}>Tutup</Button>
+        <Button onClick={submit} disabled={busy || ids.length === 0}>{busy ? "Memposting..." : "Otorisasi & Posting"}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
 // --------------------------------------------------------------- asset detail
 
 function DetailDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
@@ -665,6 +844,17 @@ export default function AssetsPage() {
   const [disposeRow, setDisposeRow] = useState<any | null>(null);
   const [deprOpen, setDeprOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+
+  // Gate kosmetik (penjaga sejati = middleware BE /api/assets/*): Export/Import
+  // butuh write (level 2); Otorisasi Massal butuh authorize (level 3) karena
+  // path '/assets/bulk/authorize' ditagih level authorize oleh core/access.py.
+  const { level } = useModuleLevel("/assets");
+  const canW = level >= 2;
+  const canAuth = level >= 3;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -672,12 +862,35 @@ export default function AssetsPage() {
     try {
       const d = await api("/assets", { query: { field2: "All", q1: q, page, page_size: pageSize } });
       setData(d);
+      // bersihkan centang yang di halaman ini ternyata sudah berautorisasi
+      // (habis di-otorisasi manual/bulk) — centang halaman lain tetap tersimpan
+      setSel((prev) => {
+        const onPage = new Set((d.rows || []).map((r: any) => r.id_fixed_assets));
+        const stillOpen = new Set(
+          (d.rows || [])
+            .filter((r: any) => Number(r.status_otorisasi ?? 0) !== 1)
+            .map((r: any) => r.id_fixed_assets)
+        );
+        const next: Record<string, boolean> = {};
+        for (const k of Object.keys(prev)) if (!onPage.has(k) || stillOpen.has(k)) next[k] = prev[k];
+        return next;
+      });
     } catch (e: any) {
       setError(e.message);
     } finally {
       setLoading(false);
     }
   }, [q, page, pageSize]);
+
+  const doExport = async () => {
+    setError("");
+    try {
+      const blob = await apiBlob("/assets/export", { query: { field2: "All", q1: q } });
+      saveBlob(blob, `aset_tetap_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   useEffect(() => {
     load();
@@ -713,7 +926,19 @@ export default function AssetsPage() {
     }
   };
 
-  const colSpan = 9;
+  const selIds = Object.keys(sel).filter((k) => sel[k]);
+  const unauthorized = (data.rows || []).filter((r: any) => Number(r.status_otorisasi ?? 0) !== 1);
+  const allSel = unauthorized.length > 0 && unauthorized.every((r: any) => sel[r.id_fixed_assets]);
+  const toggleAll = () => {
+    setSel((prev) => {
+      const next = { ...prev };
+      if (allSel) for (const r of unauthorized) delete next[r.id_fixed_assets];
+      else for (const r of unauthorized) next[r.id_fixed_assets] = true;
+      return next;
+    });
+  };
+
+  const colSpan = 10;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -728,6 +953,21 @@ export default function AssetsPage() {
           <Button variant="secondary" onClick={() => setDeprOpen(true)}>
             <TrendingDown size={15} className="inline -mt-0.5 mr-1" /> Depresiasi
           </Button>
+          {canW && (
+            <Button variant="secondary" onClick={doExport} title="Unduh daftar aset hasil filter halaman ini sebagai xlsx">
+              <Download size={15} className="inline -mt-0.5 mr-1" /> Export
+            </Button>
+          )}
+          {canW && (
+            <Button variant="secondary" onClick={() => setImportOpen(true)} title="Tambah aset massal dari file .xlsx/.csv">
+              <Upload size={15} className="inline -mt-0.5 mr-1" /> Import
+            </Button>
+          )}
+          {canAuth && selIds.length > 0 && (
+            <Button onClick={() => { setBulkIds(selIds); setBulkOpen(true); }} title="Otorisasi semua aset yang dicentang (posting jurnal FAS per aset)">
+              <ShieldCheck size={15} className="inline -mt-0.5 mr-1" /> Otorisasi Massal ({selIds.length})
+            </Button>
+          )}
           <Button onClick={() => { setEditing(null); setFormOpen(true); }}>
             <Plus size={15} className="inline -mt-0.5 mr-1" /> Tambah Aset
           </Button>
@@ -757,6 +997,14 @@ export default function AssetsPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+              <th className="px-3 py-2.5 w-8">
+                <input
+                  type="checkbox"
+                  checked={allSel}
+                  onChange={toggleAll}
+                  title="Pilih semua aset belum berautorisasi di halaman ini"
+                />
+              </th>
               <th className="px-3 py-2.5 font-medium whitespace-nowrap">Kode</th>
               <th className="px-3 py-2.5 font-medium">Nama Aset</th>
               <th className="px-3 py-2.5 font-medium whitespace-nowrap">Tgl Perolehan</th>
@@ -786,6 +1034,23 @@ export default function AssetsPage() {
                   className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer"
                   title="Lihat detail & riwayat penyusutan"
                 >
+                  <td className="px-3 py-2 align-middle" onClick={(e) => e.stopPropagation()}>
+                    {otor !== 1 && (
+                      <input
+                        type="checkbox"
+                        checked={!!sel[r.id_fixed_assets]}
+                        onChange={() =>
+                          setSel((prev) => {
+                            const next = { ...prev };
+                            if (next[r.id_fixed_assets]) delete next[r.id_fixed_assets];
+                            else next[r.id_fixed_assets] = true;
+                            return next;
+                          })
+                        }
+                        title="Pilih untuk otorisasi massal"
+                      />
+                    )}
+                  </td>
                   <td className="px-3 py-2 font-mono whitespace-nowrap">{formatCell(r.id_fixed_assets)}</td>
                   <td className="px-3 py-2">{formatCell(r.inventory_name)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{formatCell(r.acquisition_date)}</td>
@@ -846,6 +1111,13 @@ export default function AssetsPage() {
       <DisposeDialog asset={disposeRow} onClose={() => setDisposeRow(null)} onSaved={refresh} />
       <DepreciationDialog open={deprOpen} onClose={() => setDeprOpen(false)} onChanged={refresh} />
       <DetailDialog id={detailId} onClose={() => setDetailId(null)} />
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} onDone={refresh} />
+      <BulkAuthorizeDialog
+        open={bulkOpen}
+        ids={bulkIds}
+        onClose={() => { setBulkOpen(false); setBulkIds([]); }}
+        onDone={refresh}
+      />
     </div>
   );
 }

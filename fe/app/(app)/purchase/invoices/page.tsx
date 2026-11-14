@@ -15,7 +15,19 @@ const headerColumns: ColumnDef[] = [
 
 const headerFields: FieldDef[] = [
   { key: "TransactionInvoiceDate", label: "Tanggal Invoice", type: "date", required: true, half: true },
-  { key: "IDReferenceForm", label: "No. Referensi (PO/RI)", half: true },
+  {
+    key: "IDReferenceForm",
+    label: "No. Referensi (PO/RI)",
+    type: "select",
+    half: true,
+    dynamicFrom: {
+      field: "ReferenceFormType",
+      map: {
+        PO: { path: "/purchase/orders", value: "id_purchase_order", label: "id_purchase_order" },
+        RI: { path: "/purchase/receive-items", value: "id_receive_item", label: "id_receive_item" },
+      },
+    },
+  },
   {
     key: "ReferenceFormType",
     label: "Tipe Referensi",
@@ -109,8 +121,8 @@ const detailFields: FieldDef[] = [
   { key: "Price", label: "Harga Satuan", type: "number", required: true, half: true },
   { key: "DiscountPercent", label: "Diskon %", type: "number", half: true },
   { key: "DiscountDecimal", label: "Diskon Nominal", type: "number", half: true },
-  { key: "TotalPrice", label: "Total Harga", type: "number", half: true },
-  { key: "TotalVat", label: "Total PPN", type: "number", half: true },
+  { key: "TotalPrice", label: "Total Harga", type: "number", auto: true, half: true },
+  { key: "TotalVat", label: "Total PPN", type: "number", auto: true, half: true },
   {
     key: "IDWarehouse",
     label: "Warehouse",
@@ -142,10 +154,16 @@ const detailFields: FieldDef[] = [
 export default function PurchaseInvoicesPage() {
   return (
     <DocPage
+      otherFees
       title="Purchase Invoice"
       apiPath="/purchase/invoices"
       idParam="IDTransactionInvoice"
       listQuery={{ field1: "IDTransactionInvoice", field2: "All" }}
+      chainSource={{
+        refField: "IDReferenceForm",
+        typeField: "ReferenceFormType",
+        typeMap: { PO: "/purchase/orders", RI: "/purchase/receive-items" },
+      }}
       headerColumns={headerColumns}
       headerFields={headerFields}
       detailColumns={detailColumns}

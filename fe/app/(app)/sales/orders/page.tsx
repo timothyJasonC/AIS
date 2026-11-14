@@ -5,10 +5,12 @@ import { DocPage } from "@/components/doc";
 export default function SalesOrderPage() {
   return (
     <DocPage
+      otherFees
       title="Sales Order"
       apiPath="/sales/orders"
       idParam="IDSalesOrder"
       listQuery={{ field1: "IDSalesOrder", field2: "All" }}
+      chainSource={{ refField: "IDSalesQuotation", apiPath: "/sales/quotations", linkCol: "id_sales_quotation" }}
       headerColumns={[
         { key: "id_sales_order", label: "Order No.", className: "font-mono" },
         { key: "sales_order_date", label: "Order Date" },
@@ -21,7 +23,17 @@ export default function SalesOrderPage() {
       ]}
       headerFields={[
         { key: "IDSalesOrder", label: "Sales Order No. (kosong = otomatis)", readOnly: true, half: true },
-        { key: "IDSalesQuotation", label: "Sales Quotation No.", half: true },
+        {
+          key: "IDSalesQuotation",
+          label: "Sales Quotation No.",
+          type: "select",
+          half: true,
+          optionsFrom: {
+            path: "/sales/quotations",
+            value: "id_sales_quotation",
+            label: "id_sales_quotation",
+          },
+        },
         { key: "SalesOrderDate", label: "Order Date", type: "date", required: true, half: true },
         { key: "PONumber", label: "PO Number", half: true },
         { key: "ShipmentDate", label: "Shipment Date", type: "date", half: true },
@@ -48,11 +60,11 @@ export default function SalesOrderPage() {
         { key: "DiscountDecimal", label: "Discount", type: "number", half: true },
         { key: "Vat", label: "Vat (%)", type: "number", half: true },
         { key: "IncludePPN", label: "Include PPN", type: "checkbox", half: true },
-        { key: "TotalItem", label: "Total Item", type: "number", half: true },
-        { key: "TotalCost", label: "Total Cost", type: "number", half: true },
-        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
-        { key: "GrandTotal", label: "Grand Total", type: "number", half: true },
+        { key: "TotalItem", label: "Total Item", type: "number", auto: true, half: true },
+        { key: "TotalCost", label: "Total Cost", type: "number", auto: true, half: true },
+        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", auto: true, half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
+        { key: "GrandTotal", label: "Grand Total", type: "number", auto: true, half: true },
         { key: "Deskripsi", label: "Description", type: "textarea" },
         { key: "StatusAktif", label: "Status", type: "checkbox" },
       ]}
@@ -86,8 +98,8 @@ export default function SalesOrderPage() {
         { key: "Price", label: "Price", type: "number", half: true },
         { key: "DiscountPercent", label: "Discount (%)", type: "number", half: true },
         { key: "DiscountDecimal", label: "Discount", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
-        { key: "TotalPrice", label: "Total Price", type: "number", half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
+        { key: "TotalPrice", label: "Total Price", type: "number", auto: true, half: true },
         {
           key: "IDDepartment",
           label: "Department",

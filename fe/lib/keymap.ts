@@ -44,6 +44,15 @@ const EXCEPTIONS: Record<string, Record<string, string>> = {
   setup_department: { DeskripsiDepartment: "deskripsi" },
   setup_taxes: { DeskripsiTaxes: "deskripsi" },
   setup_gl_master: { AccountNumber: "account_no", GLValue: "gl_value", GLDeskripsi: "deskripsi" },
+  // sama persis dgn EXCEPTIONS["setup_transaksi"] di be/app/core/params.py
+  setup_transaksi: {
+    KeteranganTrx: "keterangan", DeskripsiTrx: "deskripsi",
+    ModulDebit: "modul_debit", ModulCredit: "modul_credit",
+    AccDebit: "acc_debit", AccCredit: "acc_credit",
+    LimitDebit: "limit_debit", LimitCredit: "limit_credit",
+    CetakValidasi: "cetak_validasi", CetakSlip: "cetak_slip",
+    NarasiTrx: "narasi_trx", JenisTrx: "jenis_trx",
+  },
   bank_account: {
     AccountNo: "account_no", NamaPemilik: "nama_pemilik", SandiBank: "sandi_bank",
     JenisPenempatan: "jenis_penempatan", IDValuta: "id_valuta", LokasiBank: "lokasi_bank",

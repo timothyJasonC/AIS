@@ -14,6 +14,7 @@ export default function VendorDetailPage() {
       id={id}
       backHref="/vendors"
       backLabel="Vendor"
+      documentsPath={`/vendors/${encodeURIComponent(id)}/documents`}
       titleKey="nama_vendor"
       codeKey="id_vendor"
       sections={[

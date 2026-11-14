@@ -1,10 +1,76 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-11 (sesi 11: layar setup master yang ketinggalan + Item Order +
-> tombol Batal Otorisasi + pickers valuta/negara/dati2 + **RBAC akses modul per user ala Odoo**).
+> Status terakhir: 2026-11-14 (sesi 16: **batch parity "Sisa kerja #5" semua** — budget dept,
+> OB dept, day-off, tipe transaksi, item grouping, parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-11 sesi 11
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-14 sesi 16
+
+**MEGA-BATCH PARITY (permintaan user: "kerjain yg belum digarap semua") — 8 modul + polish.**
+Router baru sudah di-stub & di-include di main.py sejak awal (`budget, item_grouping, dayoff,
+trx_type, sysconfig`); EXCEPTIONS params.py utk setup_transaksi + system_config sudah dimasukkan;
+sidebar 6 entri baru sudah dipasang (Budget Dept, OB Dept, Hari Libur, Tipe Transaksi, Parameter
+Sistem di Setup; Item Grouping di Inventory).
+
+SELESAI & TERUJI curl E2E (data uji dibersihkan fisik):
+- **Reverse jurnal** (`journal.py` POST /journal/{paket}/reverse + FE): port `transaksi_reverse_create`
+  + `master_transaksi_cancel` — entri cermin paket **RVL-nnnnn** (counter ref_sys RVLN; debit/kredit
+  TERTUKAR, bukan nominal negatif seperti legacy — efek di laporan sama, T-account tetap positif),
+  kaki asli → **status_transaksi=2** + no_package_reverse dua arah. GUARD: hanya manual JU/OB/
+  MJE-/OB-; paket hasil-reversal tidak bisa di-reverse lagi; RVL-* TIDAK bisa di-reverse tapi bisa
+  DIHAPUS via DELETE /journal → **original bangkit status 1** (undo path). Deviasi: tanpa gate
+  periode (konsisten dgn filosofi modul jurnal yg gate-free; legacy gated FOM..EOM). FE: tombol
+  RotateCcw per baris + di modal entri, banner "reversal dari / dibalik oleh", notice hijau.
+- **Edit/hapus SATU baris detail** dokumen (doc_crud: PUT+DELETE `{path}/{id}/details/{id_item}` —
+  semua tabel *_item_details ber-PK id_item; recalc header + consumed-mark + po_received_sync DELTA)
+  — dulu cuma "Kosongkan semua". FE doc.tsx: ikon Pencil/Trash per baris + form baris jadi mode
+  edit (IDItem read-only). Terverifikasi: PUT qty→recalc subtotal, DELETE baris→recalc, baris
+  hantu→400 id, dokumen terotorisasi→400.
+- **Other-fees UI** (doc.tsx prop `otherFees`, panel "Biaya Lain" + add/picker akun GL leaf + hapus
+  semua) dipasang di 4 halaman: sales/orders, purchase/orders, sales/invoices, purchase/invoices.
+  BE fees_add kini auto-isi gl_account_name dr setup_gl_master. Recalc subtotal ikut other-fees.
+  Terverifikasi: fee 15rb → subtotal 115k; clear → 100k.
+- **NormalBalance GL** (bug §5): select static D/C (bukan ref 00006 1/2) — prefill Edit Akun GL kini
+  terisi; DB memang simpan "D"/"C".
+- **RBAC pass-2 gate tombol halaman kustom**: Jurnal Umum (Buat/Saldo Awal/Import/Hapus/Reverse ≥
+  write), Pembayaran (Tambah/Edit/Hapus ≥ write; Otorisasi/Unauthorize ≥ authorize), Trial-Balance
+  wizard (Tutup Buku/Unpost ≥ authorize + teks penjelasan). Recon & Cashbook read-only → tak ada
+  yg digate. (crud.tsx/doc.tsx memang sudah sejak sesi 11.)
+- **Chatter dokumen terkait** customer/vendor: BE GET /customers|vendors/{id}/documents
+  (masters.py `_PARTNER_DOCS` — 5 tabel per sisi, invoice via transaction_type 1/2, limit 10/tabel
+  25 total, sort tanggal desc; item sengaja TANPA chatter — dikomentarin). FE record_detail:
+  seksi "Dokumen Terkait" + tombol **Edit deep-link** `?edit=ID` → EntityCrudPage auto-buka dialog
+  edit (effect baru di crud.tsx, hormati effUpdate).
+- **Day-Off** (agent; `dayoff.py`): GET+filter from/to, POST manual (kode auto YYYYMMDD),
+  POST generate = persis `setup_day_off_create` (TanggalAkhir diisi → semua tanggal dlm rentang;
+  kosong → s/d 31 Des TahunLibur hanya hari flag=1; skip existing), PUT rekey, DELETE fisik,
+  authorize per kode + POST /all/authorize?year= (kemudahan). FE /setup/day-offs + dialog Generate
+  (checkbox Senin..Minggu). Deviasi: update_next_working_day TIDAK diport (nol pembaca di remake).
+- **Tipe Transaksi** (agent; `trx_type.py`, KANTOR-scoped, murni referensi — posting remake tidak
+  membacanya, dikomentarin): kode auto ModulDebit+ModulCredit+NNN (guard >999), PUT ganti pair →
+  rekey kode + reset otorisasi (persis SP), guard terpakai-jurnal (pakai master_transaksi, BUKAN
+  history_gl legacy; logika guard delete legacy yg terbalik ikut dikoreksi + dikomentarin),
+  io register kantor-scope import OFF. keymap.ts +entri setup_transaksi (mirror params.py).
+- **Fix lintas-modul (gue):** guard `status_data` kini kondisional di `setup._list` +
+  `service.list_rows` — tabel legacy tanpa kolom itu (setup_day_off) bikin io export 500; setelah
+  fix → 200 xlsx valid.
+
+STATUS AGENT SAAT CHECKPOINT (jalan, file mereka sendiri — JANGAN disentuh sampai laporan masuk):
+- agent budget (`routers/budget.py` + fe /setup/budget + /setup/dept-openings) — BELUM LAPOR
+- agent item grouping (`routers/item_grouping.py` + fe /inventory/groupings) — BELUM LAPOR
+- agent parameter sistem (`routers/sysconfig.py` + fe /setup/config; CRUD penuh system_config,
+  deviasi: legacy cuma bisa edit row existing & kosong selamanya) — BELUM LAPOR
+- agent batch aset (edit `routers/assets.py` + fe /assets: import xlsx/csv guard pola jurnal,
+  export, bulk authorize "assets/bulk/authorize" TANPA auto-depresiasi — deviasi safety) — BELUM
+  LAPOR. Setelah E selesai: gate tombol Import/OtorisasiMasaLalunya di assets page via
+  useModuleLevel("/assets") + rebuild fe image.
+JUGA MASIH BELUM: klik-uji browser (post-rebuild), PROGRESS centang utk yg agent-nya belum lapor.
+NB: token /tmp habis tiap hari; vendor & rantai purchase demo SUDAH kosong di DB (dibersihkan
+sesi 15) — chatter vendor kosong itu benar, bukan bug.
+
+_(riwayat sesi 11 ke bawah tetap di bawah — cari "sesi 11" dst)_
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-11 sesi 11
 
 **Gap parity legacy ditutup (4 commit) + RBAC (1 commit):**
 - **Layar setup master** yang cuma punya BE: Item Category, Working Area, Payment Terms,
@@ -97,6 +163,111 @@
   granted inventory/journal=read + sales=write → HANYA 3 section (level 1/1/2);
   user tanpa grant → sections=[]; FE / 200. Tester `rbac_*_test` dihapus fisik
   (psql: 3 access rows, 2 users). NB: container DB = `median-db` (bukan `median`).
+- **BUG FIX pembayaran (laporan user via screenshot dialog "Tambah Pembayaran"):**
+  simpan pembayaran ke invoice selalu gagal "baris 1: invoice tidak boleh berupa
+  pembayaran ini sendiri". Akar: guard `inv_id == pid` di `_clean_lines` payments.py
+  — id invoice & id payment beda namespace tapi sama format zero-pad 5 digit, payment
+  PERTAMA (PAYMT counter → "00001") nabrak invoice "00001". Guard dihapus (lookup
+  di bawahnya sudah pin baris ke tabel transaction_invoice → guard cuma source
+  false-positive). NB relevan: header total dokumen TIDAK dihitung BE (legacy FE yang
+  hitung — SP details_create legacy pun cuma INSERT); DocPage bikin header dulu baru
+  add rows → subtotal/grand_total NULL kalau user tidak isi manual (invoice 000001
+  user: line 100rb tapi header kosong → recon/statement & posting JINV "tanpa nilai").
+  Kandidat fix lanjutan: recalc header dari detail di details_add/clear
+  (formula seed_demo: subtotal=Σ total_price, vat=Σ total_vat, grand=subtotal+vat,
+  total_cost=Σ item_cost) — BELUM dikerjakan.
+- Verifikasi fix pembayaran E2E lalu BALIKIN DB: create pay 00001 (tt=1, TUNAI 1101,
+  line inv 00001 @100rb) → authorize → JPAY PAY-00001 (D 1101 / C 1103 100rb),
+  invoice total_paid=100rb, recon outstanding 0/bucket current, statement debit+credit
+  saldo 0 → un-authorize (kaki void, total_paid turun) → DELETE (soft status_data=0,
+  alloc rows fisik kosong, JPAY status_transaksi=0). Konfirmasi recon flow = payment
+  DIALOASIKAN saat input (bukan upload statement bank; fitur itu belum ada).
+
+**Auto-compute total + chain-copy dokumen (sesi 14, 2026-11-12, keluhan user):**
+- Dua gap flow: (a) pilih reference quotation/SO/DO/invoice NGGAK narik baris
+  sumber (legacy ASP.NET nge-fetch details sumber ke grid), (b) total header
+  (subtotal/vat/grand) dan total per baris harus diisi manual — SP legacy cuma
+  insert baris, TOTAL DIHITUNG FE ASP.NET (CalculateItemDetails* /
+  CalculateFinal*), yang tidak ikut diport.
+- BE `doc_crud._recalc_totals` (formula persis legacy): subtotal = Σ
+  detail.total_price + Σ other_fees.price; total_vat = Σ detail.total_vat;
+  grand = subtotal − disc header (%×subtotal lebih diprioritaskan thd nominal,
+  include_ppn=1 → vat TIDAK ditambah) clamp ≥0; total_cost = Σ item_cost.
+  Dipanggil SETELAH detail add/clear + other-fees add/clear + header PUT
+  (PUT pakai require_lines=True biar draft header-only nggak nol-total).
+  Guard kolom per tabel (DO/receive-item/inventory docs tanpa kolom money →
+  skip). JINV/PINV posting + recon + dashboard otomatis dapat angka bener.
+- FE: FieldDef `auto` (read-only + hint "otomatis") dipasang di semua field
+  money header/detail 8 halaman dokumen. DocPage `applyLineMath` live di
+  editor baris: gross=qty×price, disc_dec=%×gross, total=−disc, vat=rate%×total
+  (hanya jalan setelah user menyentuh qty/price/disc). `reloadAutoHeader`
+  nge-refresh kolom money header dari server setelah add/clear detail & PUT.
+- FE chain copy: prop `chainSource{refField,(typeField+typeMap|apiPath),linkCol}`
+  — createHeader auto-fetch GET {src}/{ref}/details terus re-POST per baris
+  (mapSourceLine: dataKey→fieldCol→lowercase + varian lepas id_ prefix; linkCol
+  inject kolom relasi: SO←id_sales_quotation, DO←id_sales_order, RI←
+  id_purchase_order; PO/return/invoice detail legacy TIDAK punya kolom relasi).
+  Invoice pake typeMap SO/DO (sales) & PO/RI (purchase), return ← invoice.
+  Tombol "Salin baris dari sumber" utk dokumen existing (best-effort, gagal
+  ≠ gagal create). NB: PO quotation detail TIDAK punya link quotation (skema).
+- Verifikasi curl: quotation + 1 baris (2×50rb, disc10%, PPN11) → header
+  99.000/10.890/109.890 OTOMATIS; chain copy ke SO → baris nyangkut +
+  id_sales_quotation terisi + header SO sama persis; Kosongkan Detail →
+  header 0/0/0. Test docs dihapus. tsc bersih, fe image rebuilt, route 200.
+- Field REFERENCE jadi picker (feedback user screenshot "harusnya dropdown"):
+  SO←quotation, DO←SO, SalesReturn←sales invoice, (sudah: PO←PQ, RI←PO,
+  PR←purchase invoice) pakai optionsFrom SearchSelect label=id. Invoice
+  IDReferenceForm → FieldDef BARU `dynamicFrom{field,map}` di FormRenderer:
+  daftar sumber berganti mengikuti ReferenceFormType (sales SO/DO, purchase
+  PO/RI); tipe belum dipilih → Select disabled "pilih tipe referensi dulu".
+  SearchSelect sudah reactive thd fetchPath (dep array [value, fetchPath]) +
+  key={path} remount saat ganti tipe. NB minor: ganti tipe TIDAK mengosongkan
+  nilai ref lama (label resolve beda namespace — user sadar sendiri dari
+  picker).
+- Known gap tersisa: TIDAK ada edit/hapus satu baris detail (hanya Kosongkan
+  semua) — koreksi 1 baris = kosongkan + tambah ulang; kandidat fitur berikut.
+
+**Consumed-marking one2one dokumen sumber (sesi 15, 2026-11-12, keluhan user):**
+- Bug user: quotation yg UDAH jadi SO masih bisa dipilih lagi dr picker SO —
+  bikin 2 SO dr 1 quotation. Legacy nyegah ini via SP helper `*_update_status_aktif_*`
+  (quotation di-mark status_aktif=4 selama ada dokumen hidup referensi dia;
+  picker legacy jalan dgn field2=AllAktif = status_aktif=1 AND status_otorisasi=1,
+  mark 4 otomatis hilang dr daftar). Port belum ikut → gap.
+- BE `DocSpec.consumes(ref_col, src_table, src_id_col, mode, src_details_table)`:
+  mode "" = biner (so_update_status_aktif_sq / po_update_status_aktif_pq /
+  ti_update_status_aktif_so_do_po_ri: 4 selama ADA header hidup referensi, else 1)
+  dipasang di SO←SQ & PO←PQ; invoice via branch khusus `INVOICE_SOURCE`
+  (reference_form_type SO/DO/PO/RI → tabel sumber, count per transaction_type).
+  mode "qty" = do_update_status_aktif_so / ri_update_status_aktif_po: baris
+  sumber vs terkirim (Σ qty detail dokumen HIDUP via link header) — semua penuh
+  →4, sebagian →5, none →1; dipasang di DO←SO & RI←PO. RECOMPUTE (bukan
+  set-once) dipanggil setelah create / PUT (prev_map: ref lama ikut dihitung
+  ulang biar link yg dipindah/bebas melepas sumber lama) / DELETE (soft-delete
+  gugur dr count) / detail add+clear (baris qty berubah).
+- FE: picker DO←SO & RI←PO kirim `query:{field2:"All"}` (persis legacy — satu
+  SO/PO boleh beberapa DO/RI parsial; mark 5/4 di sini cuma label), quotation
+  & invoice tetap AllAktif default → sumber terpakai tak bisa dipilih lagi.
+- Label ref 00001 ditambah: 4="Telah Digunakan", 5="Sebagian Diproses" (legacy
+  cuma seed 0/1 → keterangan_status_aktif kosong). seed.py `seed()` kini panggil
+  `_backfill_consumed_marks` (6 UPDATE idempoten, recompute murni dr dokumen
+  hidup, skip row status_aktif=0) — data lama ikut konsisten tiap BE start.
+- Verifikasi curl: SO link SQ → SQ=4 & hilang dr AllAktif, PUT unlink → 1,
+  relink → 4, hapus SO → 1; DO baris 0.5/1 → SO=5, clear → 1, penuh → 4,
+  hapus DO → 1; invoice ref SO0004 → 4, PUT pindah ref ke SO0001 → 0004=1 &
+  0001=4, hapus → 1; rantai purchase penuh (PQ→PO→RI parsial/penuh→PI→hapus
+  bertingkat) cocok. PK detail 1 item/doc (legacy sama) → "penuh" = 1 baris qty
+  pas, bukan 2 baris numpuk (uji awal salah, API nolak dup dgn 400 rapi).
+  Semua data uji dihapus fisik (SO test 00005, DO 00002, invoice test,
+  PQ/PO/RI/PI/vendor test) + ref_sys dipadatkan balik ke max baris tersisa
+  (SLORD 4, DLORD/TRINV 1, PRQUO/PRORD/RITEM/VNDOR 0 — konvensi sesi 10).
+  Backfill kena data
+  lama: SQ 00003 → 4 (SO 00004 hidup referensi), SO 00001 → 4 (DO 00001 kirim
+  penuh); ref kotor legacy "0001"/"test" tak cocok baris mana pun → tetap 1.
+  NB: race reload watchfiles pas edit seed 2 tahap = startup fail sekali lalu
+  reload kedua sukses — bukan bug kode. tsc bersih, fe image rebuilt, 4 route 200.
+- Catatan: status_aktif sumber juga ditulis pembuat LAIN (SO di-mark 4 oleh DO
+  penuh ATAU invoice; penulis terakhir menang — sama seperti legacy, dua SP
+  nulis kolom yg sama). Toggle manual status_aktif=0 selalu hormat (guard IN(1,4,5)).
 
 Verifikasi sesi 11: `tsc` bersih; `next build` image fe di-rebuild; 16 route FE 200;
 smoke RBAC via curl: user non-admin tanpa row → 403 pesan Indonesia (items & sales),

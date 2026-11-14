@@ -285,3 +285,72 @@ register_master(
                "lokasi_bank", "tanggal_buka", "saldo_awal", "gl_induk",
                "status_data", "status_otorisasi"),
 )
+
+
+# ---------- related documents (chatter) — halaman record customer/vendor ----------
+# Odoo-style chatter: semua dokumen yang merujuk partner ini (quotations s/d
+# returns), digabung per tanggal desc. Items sengaja TIDAK dapat chatter: item
+# bukan entitas transaksional — pelacakan per item butuh scan 8 tabel detail
+# dan tidak ada presedennya di app lama.
+
+_PARTNER_DOCS = {
+    "customers": [
+        ("Sales Quotation", "sales_quotation", "id_sales_quotation", "sales_quotation_date", "id_customer", None),
+        ("Sales Order", "sales_order", "id_sales_order", "sales_order_date", "id_customer", None),
+        ("Delivery Order", "delivery_order", "id_delivery_order", "delivery_order_date", "id_customer", None),
+        ("Sales Invoice", "transaction_invoice", "id_transaction_invoice", "transaction_invoice_date", "id_customer_and_vendor", 1),
+        ("Sales Return", "sales_return", "id_sales_return", "sales_return_date", "id_customer", None),
+    ],
+    "vendors": [
+        ("Purchase Quotation", "purchase_quotation", "id_purchase_quotation", "purchase_quotation_date", "id_vendor", None),
+        ("Purchase Order", "purchase_order", "id_purchase_order", "purchase_order_date", "id_vendor", None),
+        ("Receive Item", "receive_item", "id_receive_item", "receive_item_date", "id_vendor", None),
+        ("Purchase Invoice", "transaction_invoice", "id_transaction_invoice", "transaction_invoice_date", "id_customer_and_vendor", 2),
+        ("Purchase Return", "purchase_return", "id_purchase_return", "purchase_return_date", "id_vendor", None),
+    ],
+}
+
+
+async def _partner_documents(entity: str, row_id: str, user: dict, session: AsyncSession) -> list[dict]:
+    kantor, cabang = ctx(user)
+    rows: list[dict] = []
+    for label, table, id_col, date_col, fk, tval in _PARTNER_DOCS[entity]:
+        tbl = await get_table(table)
+        conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+                 tbl.c.status_data == 1, tbl.c[fk] == row_id]
+        if tval is not None:
+            conds.append(tbl.c.transaction_type == tval)
+        sel_cols = [tbl.c[id_col], tbl.c[date_col], tbl.c.status_aktif, tbl.c.status_otorisasi]
+        has_money = "grand_total" in tbl.c
+        if has_money:
+            sel_cols.append(tbl.c.grand_total)
+        res = await session.execute(
+            select(*sel_cols).where(*conds).order_by(tbl.c[date_col].desc()).limit(10)
+        )
+        for r in res:
+            m = r._mapping
+            rows.append(row_to_json({
+                "tipe": label, "no_dok": m[id_col], "tanggal": m[date_col],
+                "status_aktif": m.status_aktif, "status_otorisasi": m.status_otorisasi,
+                "grand_total": m.grand_total if has_money else None,
+            }))
+    rows.sort(key=lambda x: str(x.get("tanggal") or ""), reverse=True)
+    return rows[:25]
+
+
+@router.get("/customers/{row_id}/documents")
+async def customer_documents(
+    row_id: str,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    return {"rows": await _partner_documents("customers", row_id, user, session)}
+
+
+@router.get("/vendors/{row_id}/documents")
+async def vendor_documents(
+    row_id: str,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    return {"rows": await _partner_documents("vendors", row_id, user, session)}

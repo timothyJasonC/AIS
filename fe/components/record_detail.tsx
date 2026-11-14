@@ -32,6 +32,7 @@ export function RecordDetail({
   titleKey,
   codeKey,
   sections,
+  documentsPath,
 }: {
   apiPath: string;
   id: string;
@@ -40,8 +41,12 @@ export function RecordDetail({
   titleKey: string;
   codeKey: string;
   sections: DetailSection[];
+  // chatter Odoo-style: endpoint GET {documentsPath} -> rows dokumen terkait.
+  // Dipakai customer/vendor (masters.py _PARTNER_DOCS); item tidak.
+  documentsPath?: string;
 }) {
   const [row, setRow] = useState<any | null>(null);
+  const [docs, setDocs] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -52,6 +57,14 @@ export function RecordDetail({
       const rows = (await api(`${apiPath}/${encodeURIComponent(id)}`)).rows || [];
       setRow(rows[0] ?? null);
       if (!rows[0]) setError(`Record ${id} tidak ditemukan.`);
+      if (documentsPath) {
+        // chatter best-effort — gagal fetch dokumen tidak boleh merusak halaman record
+        try {
+          setDocs((await api(documentsPath)).rows || []);
+        } catch {
+          setDocs([]);
+        }
+      }
     } catch (e: any) {
       setError(e.message);
       setRow(null);
@@ -84,9 +97,10 @@ export function RecordDetail({
           <div className="flex items-center gap-3">
             {row && <StatusBadges row={row} />}
             {row && (
-              <Link href={backHref}>
+              // deep link: halaman list auto-buka dialog edit utk record ini
+              <Link href={`${backHref}?edit=${encodeURIComponent(String(row[codeKey] ?? id))}`}>
                 <Button variant="secondary" size="sm">
-                  <Pencil size={13} className="inline -mt-0.5 mr-1" /> Edit dari daftar
+                  <Pencil size={13} className="inline -mt-0.5 mr-1" /> Edit
                 </Button>
               </Link>
             )}
@@ -120,6 +134,44 @@ export function RecordDetail({
             </div>
           </div>
         ))}
+
+      {row && documentsPath && (
+        <div className="bg-white rounded-lg border border-slate-200">
+          <div className="px-5 py-3 border-b border-slate-200 text-sm font-semibold text-slate-700">
+            Dokumen Terkait {docs.length > 0 && <span className="text-slate-400 font-normal">({docs.length})</span>}
+          </div>
+          {docs.length === 0 ? (
+            <div className="px-5 py-4 text-sm text-slate-400">Belum ada dokumen untuk record ini.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+                    <th className="px-5 py-2 font-medium">Tipe</th>
+                    <th className="px-3 py-2 font-medium">No. Dokumen</th>
+                    <th className="px-3 py-2 font-medium">Tanggal</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-5 py-2 font-medium text-right">Nilai</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {docs.map((d, i) => (
+                    <tr key={i} className="border-b border-slate-100">
+                      <td className="px-5 py-2 text-slate-600">{formatCell(d.tipe)}</td>
+                      <td className="px-3 py-2 font-mono">{formatCell(d.no_dok)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{formatCell(d.tanggal)}</td>
+                      <td className="px-3 py-2"><StatusBadges row={d} /></td>
+                      <td className="px-5 py-2 text-right font-medium">
+                        {d.grand_total != null ? new Intl.NumberFormat("id-ID").format(Number(d.grand_total)) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {row && (
         <div className="bg-white rounded-lg border border-slate-200">

@@ -9,6 +9,7 @@ export default function SalesReturnPage() {
       apiPath="/sales/returns"
       idParam="IDSalesReturn"
       listQuery={{ field1: "IDSalesReturn", field2: "All" }}
+      chainSource={{ refField: "IDTransactionInvoice", apiPath: "/sales/invoices" }}
       headerColumns={[
         { key: "id_sales_return", label: "Return No.", className: "font-mono" },
         { key: "sales_return_date", label: "Date" },
@@ -20,7 +21,17 @@ export default function SalesReturnPage() {
       ]}
       headerFields={[
         { key: "IDSalesReturn", label: "Sales Return No. (kosong = otomatis)", readOnly: true, half: true },
-        { key: "IDTransactionInvoice", label: "Sales Invoice No.", half: true },
+        {
+          key: "IDTransactionInvoice",
+          label: "Sales Invoice No.",
+          type: "select",
+          half: true,
+          optionsFrom: {
+            path: "/sales/invoices",
+            value: "id_transaction_invoice",
+            label: "id_transaction_invoice",
+          },
+        },
         { key: "SalesReturnDate", label: "Date", type: "date", required: true, half: true },
         {
           key: "IDCustomer",
@@ -39,9 +50,9 @@ export default function SalesReturnPage() {
         { key: "TaxDocumentNo", label: "Tax Document No", half: true },
         { key: "TaxInvoiceDate", label: "Tax Invoice Date", type: "date", half: true },
         { key: "TaxInvoiceNo", label: "Tax Invoice No", half: true },
-        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
-        { key: "GrandTotal", label: "Grand Total", type: "number", half: true },
+        { key: "SubTotal", dataKey: "subtotal", label: "Subtotal", type: "number", auto: true, half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
+        { key: "GrandTotal", label: "Grand Total", type: "number", auto: true, half: true },
         { key: "Deskripsi", label: "Description", type: "textarea" },
         { key: "StatusAktif", label: "Status", type: "checkbox" },
       ]}
@@ -74,8 +85,8 @@ export default function SalesReturnPage() {
         { key: "Price", label: "Price", type: "number", half: true },
         { key: "DiscountPercent", label: "Discount (%)", type: "number", half: true },
         { key: "DiscountDecimal", label: "Discount", type: "number", half: true },
-        { key: "TotalPrice", label: "Total Price", type: "number", half: true },
-        { key: "TotalVat", label: "Vat Total", type: "number", half: true },
+        { key: "TotalPrice", label: "Total Price", type: "number", auto: true, half: true },
+        { key: "TotalVat", label: "Vat Total", type: "number", auto: true, half: true },
         { key: "ItemCost", label: "Item Cost", type: "number", half: true },
         {
           key: "IDWarehouse",

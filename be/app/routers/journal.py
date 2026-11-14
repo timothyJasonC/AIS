@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.metadata import get_table
+from ..core.posting import next_package
 from ..core.security import get_current_user
 from ..core.service import ApiLogicError, commit_or_400, ctx, envelope, row_to_json
 from ..core.uploadgrid import read_grid
@@ -162,6 +163,23 @@ async def journal_entry_detail(
     manual = s.kode_transaksi in MANUAL_CODES or any(
         str(r["no_package"]).startswith("MJE-") for r in rows
     )
+    # reversal lineage (sesi reverse 2026-11-13): this package IS a reversal of X
+    # when its legs carry no_package_reverse = X; it was reversed BY Y when any
+    # still-tracked package lists this one as its reversal.
+    reversed_of = str(s.no_package_reverse or "").strip()
+    reversed_by = ""
+    if not reversed_of:
+        rev_row = (await session.execute(
+            select(mt.c.no_package).where(mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+                                          mt.c.no_package_reverse == no_package)
+            .limit(1))).first()
+        if rev_row is None:  # mirror legs may already be voided; also check status 2
+            rev_row = (await session.execute(
+                select(mt.c.no_package).where(mt.c.id_cabang == cabang,
+                                              mt.c.no_package_reverse == no_package)
+                .limit(1))).first()
+        reversed_by = str(rev_row._mapping.no_package if rev_row else "")
+    can_reverse = bool(manual and not reversed_of and not reversed_by)
     return {
         "header": {
             "no_package": no_package,
@@ -170,6 +188,9 @@ async def journal_entry_detail(
             "no_dokumen": s.no_dokumen,
             "keterangan": s.keterangan,
             "manual": manual,
+            "reversed_of": reversed_of,
+            "reversed_by": reversed_by,
+            "can_reverse": can_reverse,
         },
         "lines": rows,
         "total": round(total, 2),  # tiap baris balance -> debit total = kredit total
@@ -283,8 +304,95 @@ async def journal_delete(
     )
     if not res.rowcount:
         raise HTTPException(status_code=404, detail="journal not found")
+    # REVERSE-parity (sesi 2026-11-13): deleting an RVL-* reversal package is
+    # the undo path for a reverse — the reversed original (status_transaksi=2)
+    # goes back to active, exactly as if the reverse never happened.
+    if no_package.startswith("RVL-"):
+        orig = (str((await session.execute(
+            select(mt.c.no_package_reverse).where(
+                mt.c.id_cabang == cabang, mt.c.no_package == no_package)
+            .limit(1)))
+            .scalar() or "")).strip()
+        if orig:
+            await session.execute(
+                update(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == orig,
+                                 mt.c.status_transaksi == 2)
+                .values(status_transaksi=1, no_package_reverse="",
+                        update_user=user.get("sub", ""), update_date=datetime.now())
+            )
     await commit_or_400(session)
     return envelope(id_register=no_package)
+
+
+# ------------------------------------------------------- reverse (parity 2026-11-13)
+# Legacy Pages/Transaction/Reverse.aspx -> SP transaksi_reverse_create which
+# cancelled a posted journal: every active leg (status_transaksi=1) was copied
+# as a MIRROR with the nominal sign-flipped, then the original legs were set to
+# status_transaksi=2 (an audit-visible "reversed" state, never 0).
+# Remake port with two deliberate deviations:
+#   * the mirror SWAPS acc_debit/acc_credit (same net effect on reports, but
+#     the T-account layout stays all-positive and readable);
+#   * NO period gate — the whole journal module is deliberately gate-free
+#     (opening balances predate the EOM window by design), unlike documents.
+# Only manual journals (JU/OB / MJE-*, same guard as DELETE) can be reversed;
+# document journals are cancelled via the document's Batal Otorisasi, which
+# also rolls back payments/consumed marks — reverse here would desync those.
+# RVL-* packages are themselves not reversible (ping-pong guard), but can be
+# deleted (see journal_delete above — deleting a reversal revives the original).
+
+@router.post("/journal/{no_package}/reverse")
+async def journal_reverse(
+    no_package: str,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, cabang = ctx(user)
+    mt = await get_table("master_transaksi")
+    legs = (await session.execute(
+        select(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package,
+                         mt.c.status_transaksi == 1)
+    )).all()
+    if not legs:
+        raise HTTPException(status_code=404, detail=(
+            "jurnal tidak ditemukan — sudah batal/reversed, atau bukan jurnal aktif"))
+    kode = str(legs[0]._mapping.kode_transaksi or "").strip()
+    if kode not in MANUAL_CODES and not no_package.startswith("MJE-") \
+            and not no_package.startswith("OB-"):
+        raise HTTPException(status_code=400, detail=(
+            "hanya jurnal manual (JU/OB atau paket MJE-/OB-xxxxx) yang bisa di-reverse "
+            "dari sini; jurnal dokumen dibatalkan lewat tombol Batal Otorisasi dokumennya"))
+    if any(str(r._mapping.no_package_reverse or "").strip() for r in legs):
+        raise HTTPException(status_code=400, detail=(
+            f"paket {no_package} adalah hasil reversal atau sudah pernah di-reverse "
+            "— tidak bisa di-reverse lagi"))
+
+    pkg = await next_package(session, kantor, "RVLN", "RVL")
+    base_reg = int(await session.scalar(
+        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_cabang == cabang)
+    ) or 0)
+    now = datetime.now()
+    userid, username = user.get("sub", ""), user.get("fullname", "")
+    for i, r in enumerate(legs, start=1):
+        m = r._mapping
+        base_reg += 1
+        await session.execute(insert(mt).values(
+            id_cabang=cabang, flag_status=0, userid=userid, username=username,
+            tanggal_transaksi=m.tanggal_transaksi, reg_no=base_reg, no_package=pkg,
+            no_package_reverse=no_package, kode_transaksi=m.kode_transaksi,
+            no_account_debit="", no_account_credit="",
+            acc_debit=m.acc_credit, acc_credit=m.acc_debit,  # SWAP = mirror
+            no_dokumen=m.no_dokumen or pkg, nominal=m.nominal,
+            keterangan=("Reversal " + str(m.keterangan or "")).strip(),
+            status_transaksi=1, create_date=now, create_user=userid,
+        ))
+    await session.execute(
+        update(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package,
+                         mt.c.status_transaksi == 1)
+        .values(status_transaksi=2, no_package_reverse=pkg,
+                update_user=userid, update_date=now)
+    )
+    await commit_or_400(session)
+    return envelope(id_register=pkg, message=f"Jurnal {no_package} dibalik — reversal {pkg}")
 
 
 # ------------------------------------------------------------- import / export

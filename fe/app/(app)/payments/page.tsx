@@ -12,6 +12,7 @@
 import { BadgeCheck, Pencil, Plus, RefreshCw, Search, ShieldOff, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
@@ -338,6 +339,9 @@ function PaymentDetail({
 // ------------------------------------------------------------------ list page
 
 export default function PaymentsPage() {
+  const { level } = useModuleLevel("/payments"); // modul "journal"
+  const effWrite = level >= 2;
+  const effAuth = level >= 3;
   const [tab, setTab] = useState(1); // 1 penjualan (customer) / 2 pembelian (vendor)
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -448,9 +452,11 @@ export default function PaymentsPage() {
           <Button variant={tab === 2 ? "primary" : "secondary"} onClick={() => { setTab(2); setPage(1); }}>
             Pembelian (Pembayaran)
           </Button>
-          <Button onClick={openCreate}>
-            <Plus size={15} className="inline -mt-0.5 mr-1" /> Tambah
-          </Button>
+          {effWrite && (
+            <Button onClick={openCreate}>
+              <Plus size={15} className="inline -mt-0.5 mr-1" /> Tambah
+            </Button>
+          )}
         </div>
       </div>
 
@@ -522,22 +528,22 @@ export default function PaymentsPage() {
                   <td className="px-3 py-2 text-right font-medium">{rp(Number(r.grand_total) || 0)}</td>
                   <td className="px-3 py-2"><StatusBadges row={r} /></td>
                   <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
-                    {unauth && (
+                    {effAuth && unauth && (
                       <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); authorize(r, 1); }}>
                         <BadgeCheck size={13} className="inline -mt-0.5 mr-1" /> Otorisasi
                       </Button>
                     )}
-                    {!unauth && (
+                    {effAuth && !unauth && (
                       <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); authorize(r, 0); }}>
                         <ShieldOff size={13} className="inline -mt-0.5 mr-1" /> Unauthorize
                       </Button>
                     )}
-                    {unauth && (
+                    {effWrite && unauth && (
                       <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); openEdit(r); }}>
                         <Pencil size={13} className="inline -mt-0.5" />
                       </Button>
                     )}
-                    {unauth && (
+                    {effWrite && unauth && (
                       <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); remove(r); }}>
                         <Trash2 size={13} className="inline -mt-0.5 text-red-500" />
                       </Button>
