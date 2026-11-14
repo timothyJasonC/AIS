@@ -1,12 +1,97 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-14 (sesi 17: **chain-copy baris invoice dari SO/DO & PO/RI bener** —
-> baris DO/RI sekarang bawa harga dr SO/PO + master item, gagal copy tampil di notice).
-> Sebelumnya sesi 16: batch parity "Sisa kerja #5" semua — budget dept, OB dept, day-off,
-> tipe transaksi, item grouping, parameter sistem, reverse jurnal, batch aset).
+> Status terakhir: 2026-11-14 (sesi 19: **fix GL account edit & import/export** — edit No.
+> Akun dulu "data not found" / malah ubah baris lain, import file export selalu ditolak
+> karena kolom sistemnya sendiri;
+> lihat blok sesi 19. Sebelumnya sesi 18: konsumen Budget Department — gerbang Tutup Buku +
+> panel budget Item Order; laporan realisasi = nunggu perintah user).
+> Sebelumnya sesi 17: chain-copy baris invoice dari SO/DO & PO/RI bener — baris DO/RI
+> bawa harga dr SO/PO + master item, gagal copy tampil di notice. Sesi 16: batch parity
+> "Sisa kerja #5" — budget dept, OB dept, day-off, tipe transaksi, item grouping,
+> parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-14 sesi 16
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-14 sesi 19
+
+**FIX GL ACCOUNT: edit "data not found" + import/export COA bolak-balik (laporan user:**
+"ga bisa edit account nya… malah data not found"; "export tuh munculin id biar bisa update";
+"kolom 'reg_no' tidak boleh diimpor…" saat upload file export). Semua direpro via curl ke API
+sebelum & sesudah fix (akun uji 9999→9998→9997, soft-deleted lagi, DB bersih).**
+
+Akar masalah: PK `setup_gl_master` = (id_kantor, reg_no, account_no) tapi update/lookup
+berbasis `account_no` doang. Ganti No. Akun di form → PUT nyari nomor BARU → "data not
+found" (kalau nomor baru sudah ada: DIAM-DIAM ngubah baris milik akun lain — bahaya).
+Import: Export ngeluarin kolom list (termasuk reg_no/account_no_flag/status_aktif/
+status_otorisasi) tapi preview menolak kolom2 NO_IMPORT tsb → file export sendiri ga bisa
+diupload balik; match akun cuma via account_no → baris ekspor yang ganti nomor jadi INSERT
+dobel.
+
+Yang diubah:
+- `service.py update_row`: param `ident_col` (kolom penentu baris; default id_col = perilaku
+  lama persis). Kolom identitas selalu di-strip dari SET; id_col jadi kolom SET biasa kalau
+  identitasnya beda → rename `account_no` jadi mungkin.
+- `setup.py upd` jalur COA: locate baris via `RegNumber`→reg_no (int! bind varchar bikin
+  UndefinedFunctionError asyncpg — sempat kena, sudah di-cast), guard bentrok "No. Akun X
+  sudah dipakai akun lain", mirror `account_no_flag` (pre_create), No. Akun kosong ditolak.
+  Tanpa RegNumber (build FE lama) → fallback semantik lama.
+- `params.py` EXCEPTIONS gl: `RegNumber → reg_no` (sebelumnya key FE ini DI-HILANGKAN
+  heuristic camel — RegNumber jadi "reg_number" unknown).
+- `io.py` COA: `reg_no` ikut template/importable (identity-only, tak pernah ditulis);
+  preview match by reg_no klo ada (reg_no tak dikenal = error dengan petunjuk, bukan
+  insert diam-diam), guard bentrok No. Akun per baris, duplikat reg_no dlm file; kolom
+  sistem dari Export DIABAIKAN + dilaporkan sbg `ignored_columns` (bukan error baris lagi);
+  commit COA update by ident_col=reg_no + mirror flag; `_required_cols`: reg_no COA ga ikut
+  NOT NULL-auto (service yang ngasign).
+- FE: `io.tsx` tampilkan "Kolom sistem dari file tidak diimpor: …"; label form GL
+  "No. Register (identitas baris)" + komentar kontrak. FE di-rebuild `docker compose
+  build fe && up -d fe`.
+
+Alur user yang sekarang jalan: edit form ganti No. Akun → ke baris itu sendiri; Export →
+edit Excel (ganti nama/No. Akun/baris baru reg_no kosong) → upload → Validasi (0 error,
+kolom sistem diabaikan) → Import = update beneran. Sisa: klik-uji browser user sendiri;
+gl_value CHECK legacy `=1` masih ada di schema (select GLValue ref 00005 != 1 bakal
+IntegrityError — belum disentuh, di luar laporan).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-14 sesi 18
+
+**KONSUMEN BUDGET DEPARTMENT (permintaan user: "lanjut lanjutan dari budget department").**
+Investigasi dulu: di remake `department_budget` TIDAK punya konsumen sama sekali (hanya
+`budget.py` yang membacanya; dashboard/laporan/Item Order tidak menyentuh). Konsumen legacy
+cuma 2 — laporan realisasi budget TIDAK ADA di legacy (bagian Intern Reports yang tak diport):
+
+- **Gerbang closing** (`trial_balance.py`, port `closing_verification(_unauthorize)`):
+  `POST /reports/closing/post` DITOLAK selama ada baris `department_budget` /
+  `department_opening_balance` status_data=1 & status_otorisasi=0. Hitung per **id_kantor
+  TANPA cabang** — persis SP legacy (kompak, dikomentarin). Cek modul lain dalam SP legacy
+  (purchase return dll.) bukan jalur posting remake → tidak diport. `GET /reports/closing/
+  preview` kini membuka `guard.closing_gate` `{label: n}` (kosong = aman); FE wizard TB:
+  banner merah per label + tombol "Tutup Buku" disabled + title tooltip.
+  curl E2E (dev DB): bikin baris DP999 via API (create menghidupkan kembali baris soft-deleted
+  user — "Baris lama dihidupkan kembali", nominal ketimpa 1) → preview gate {'Budget
+  Department':1} → post 2026 → 400 pesan gate → authorize DP999 2026 → gate {} → post 2025
+  TERNYATA PUNYA P&L 1,247 M (demo 2025! asumsi "tahun kosong" salah) → JCL-2025 ke-post
+  — LANGSUNG di-unpost (4 kaki status_transaksi=0, diverifikasi nol JCL aktif, buku bersih)
+  → un-authorize DP999 + SQL kembalikan baris 4101/2026-11 ke kondisi user (soft-deleted,
+  9 jt). Tabel budget akhir identik dgn tinggalan user (3 baris soft-deleted).
+- **Panel budget Item Order** (port `DisplayDepartmentItem` legacy — info saja, tanpa blokir):
+  `doc.tsx` dapat hook generik `detailExtra(detailValues, headerValues) => ReactNode`,
+  dirender di bawah kartu Detail pada record view. Halaman orders menginstal
+  `DepartmentBudgetPanel`: GET `/setup/budget?id_department&year&month&page_size=100`
+  (tahun/bulan dr `ItemOrderDate` form header, fallback bulan berjalan) → mini-table
+  Akun GL/Nama/Nominal/status + total. Dept form baris kosong ATAU fetch gagal (403 user
+  inventory tanpa read setup) → panel tersembunyi. Header panel ditulis "(info; tidak
+  memblokir pesanan)" — sama seperti legacy yg ga pernah validasi over-budget.
+- **Laporan realisasi budget (budget vs actual) BELUM dibuat** — fitur BARU (bukan parity):
+  realisasi harus dihitung dari `*_item_details.id_department` (kaki `master_transaksi`
+  tidak punya department) + mapping akun GL item. Nunggu perintah user.
+
+FE di-rebuild + `up -d` (tsc bersih via Next build); klik-uji browser utk banner gate &
+panel orders BELUM. Halaman /inventory/orders, /reports/trial-balance, /setup/budget = 200.
+Budget/OB/day-off/trx-type/sysconfig/grouping/aset batch tetap status "agent BELUM LAPOR"
+di checkpoint sesi 16 — tapi budget page sudah dipegang user di browser (3 baris uji DP999
+di-hapus user via "Hapus Semua Setahun" — soft-delete, benar).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-14 sesi 16
 
 **MEGA-BATCH PARITY (permintaan user: "kerjain yg belum digarap semua") — 8 modul + polish.**
 Router baru sudah di-stub & di-include di main.py sejak awal (`budget, item_grouping, dayoff,

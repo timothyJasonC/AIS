@@ -251,10 +251,18 @@ async def insert_row(session, table: str, values: dict, user: dict) -> dict:
 
 async def update_row(session, table: str, id_col: str, ident: str, values: dict, user: dict,
                      *, date_field: str | None = None, cabang_scoped: bool = True,
-                     extra_where=None) -> dict:
+                     extra_where=None, ident_col: str | None = None) -> dict:
+    """Update the row located by (ident_col == ident); ident_col defaults to
+    id_col. `id_col` itself stays out of SET only when it IS the identity
+    column (legacy "ID immutable"); when a different column locates the row
+    (setup_gl_master: PK is reg_no, account_no is an editable code) id_col
+    becomes a normal SET column — that is how renaming an account_no works.
+    The identity column is always stripped from values automatically; any
+    other PK-bearing column in `values` is the caller's responsibility."""
     tbl = await get_table(table)
     kantor, cabang = ctx(user)
-    where = [tbl.c.id_kantor == kantor, tbl.c[id_col] == ident, tbl.c.status_data == 1]
+    ident_col = ident_col or id_col
+    where = [tbl.c.id_kantor == kantor, tbl.c[ident_col] == ident, tbl.c.status_data == 1]
     if cabang_scoped and "id_cabang" in tbl.c:
         where.append(tbl.c.id_cabang == cabang)
     if extra_where:
@@ -264,8 +272,9 @@ async def update_row(session, table: str, id_col: str, ident: str, values: dict,
         raise ApiLogicError("data not found")
     if date_field:
         await check_period(session, kantor, getattr(row, date_field))
+    set_skip = ("id_kantor", "id_cabang", ident_col)
     clean = _coerce_values(tbl, {k: v for k, v in values.items()
-                                 if k in tbl.c and k not in ("id_kantor", "id_cabang", id_col)})
+                                 if k in tbl.c and k not in set_skip})
     if "update_user" in tbl.c:
         clean["update_user"] = user["sub"]
     if "update_date" in tbl.c:

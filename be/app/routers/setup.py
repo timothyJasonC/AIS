@@ -157,12 +157,38 @@ def register_setup(
     ):
         values = await map_payload(body, table, None)
         ident = str(values.get(id_col, "") or "").strip()
+        ident_col = None
+        if table == "setup_gl_master":
+            # setup_gl_master PK is reg_no (db/pg/schema.sql) while account_no
+            # is a mutable code — locate the row by RegNumber (the FE edit form
+            # prefills it read-only) so renaming No. Akun edits that row
+            # instead of 404-ing on the new number (or worse: silently updating
+            # the row that already owns it). Without RegNumber (older FE build)
+            # fall back to the legacy "ID immutable" semantics.
+            reg = str(values.pop("reg_no", "") or "").strip()
+            new_no = str(values.get("account_no", "") or "").strip()
+            if not new_no:
+                raise ApiLogicError("No. Akun wajib diisi")
+            if reg:
+                kantor, _ = ctx(user)
+                tbl = await get_table(table)
+                conds = [tbl.c.id_kantor == kantor, tbl.c.account_no == new_no,
+                         tbl.c.status_data == 1]
+                try:
+                    reg_int = int(float(reg))
+                except ValueError:
+                    raise ApiLogicError(f"RegNumber tidak valid: {reg!r}")
+                conds.append(tbl.c.reg_no != reg_int)  # int col: bind MUST be int
+                if await session.scalar(select(func.count()).select_from(tbl).where(*conds)):
+                    raise ApiLogicError(f"No. Akun '{new_no}' sudah dipakai akun lain.")
+                values["account_no_flag"] = new_no  # legacy mirror (pre_create)
+                ident, ident_col = reg_int, "reg_no"
         if not ident:
             raise ApiLogicError(f"field '{id_col}' is required")
         await update_row(session, table, id_col, ident, values, user,
-                         cabang_scoped=not kantor_only)
+                         cabang_scoped=not kantor_only, ident_col=ident_col)
         await commit_or_400(session)
-        return envelope(id_register=ident)
+        return envelope(id_register=str(ident))
 
     if allow_delete:
         @router.delete(f"{path}/{{row_id}}")

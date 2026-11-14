@@ -212,6 +212,7 @@ export function ImportDialog({
             {(preview.summary.skip ?? 0) > 0 && <> , <b>{preview.summary.skip}</b> dilewati</>} ,{" "}
             <b className="text-red-600">{preview.summary.error ?? 0}</b> error.
             {preview.unknown_columns?.length ? ` Kolom tak dikenal diabaikan: ${preview.unknown_columns.join(", ")}.` : ""}
+            {preview.ignored_columns?.length ? ` Kolom sistem dari file tidak diimpor: ${preview.ignored_columns.join(", ")}.` : ""}
             {" "}Data belum masuk — klik Import untuk menyimpan.
           </p>
           <ImportPreviewTable rows={preview.rows} />

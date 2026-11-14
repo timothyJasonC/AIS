@@ -11,10 +11,16 @@
 
 Accounting-specific guards (the "pengecekan sendiri" so imports can't create
 multi-records):
-  * COA setup_gl_master: PK carries reg_no, so existence is matched on
-    account_no itself — insert mode REFUSES a second row for an existing
-    account (message tells you to use update), updates target the live reg_no,
-    and new accounts get reg_no assigned like the legacy SP (pre_create).
+  * COA setup_gl_master: PK is reg_no, account_no is a mutable code. A file
+    row WITHOUT reg_no matches on account_no (new accounts leave it blank);
+    a row WITH reg_no (every Export row carries it) addresses that exact row,
+    so renaming No. Akun updates instead of inserting a duplicate. reg_no is
+    importable for COA as identity only — never written, and a reg_no that
+    doesn't exist is an error (not a silent new account).
+  * System columns that Export carries but import must not set (status_aktif,
+    status_otorisasi, account_no_flag, ...) are IGNORED with a note in the
+    validation result — a raw Export file can therefore be edited and
+    re-uploaded as-is.
   * journals live in routers/journal.py (anti double-posting per no_package /
     identical active leg), not here.
 Document entities (header+detail) are export-only — a flat sheet can't carry
@@ -29,7 +35,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.access import RANK_LABEL, can as access_can, load_levels, module_for_api_path
@@ -100,6 +106,11 @@ async def _io_guard(user: dict, entity_path: str, rank: int, session: AsyncSessi
 
 def _importable_cols(e: dict, tbl) -> list[str]:
     cols = [e["id_col"]]
+    # COA only: reg_no is the real PK — the identity that lets an Export row
+    # (renamed account_no and all) update its own record instead of inserting.
+    # It is identity-only: never part of the SET (stripped at commit).
+    if e["table"] == "setup_gl_master" and "reg_no" in tbl.c:
+        cols.append("reg_no")
     for c in (e["list_cols"] or tuple(tbl.c.keys())):
         if c in tbl.c and c not in NO_IMPORT and c != e["id_col"]:
             cols.append(c)
@@ -110,6 +121,11 @@ def _required_cols(e: dict, tbl, cols: list[str]) -> list[str]:
     req = [c for c in e["required"] if c in cols]
     for c in cols:
         col = tbl.c[c]
+        # COA reg_no is NOT NULL but service-assigned (pre_create max+1) — a
+        # new-account row must be able to leave it blank; when filled it is
+        # the update identity (see _find_existing).
+        if c == "reg_no" and e["table"] == "setup_gl_master":
+            continue
         if col.nullable is False and col.default is None and col.server_default is None \
                 and c not in req:
             req.append(c)
@@ -270,6 +286,9 @@ async def io_template(
             note = "format yyyy-mm-dd"
         elif t in ("Numeric", "Integer", "BigInteger"):
             note = "angka polos (tanpa pemisah ribuan)"
+        if c == "reg_no":
+            note = ("identitas baris: KOSONGKAN untuk akun baru; salin nilai dari "
+                    "Export untuk update (No. Akun boleh diganti)")
         info.append([c, t, "wajib" if c in req else "", note])
     info.append([])
     info.append([
@@ -277,13 +296,24 @@ async def io_template(
     ])
     info.append(["Isi sheet 'Import'; baris 1 = header kolom, jangan diubah."])
     info.append(["Kolom kosong = tidak diubah (update) / dibiarkan default (tambah baru)."])
+    if e["table"] == "setup_gl_master":
+        info.append([
+            "File hasil Export bisa langsung diedit lalu diupload lagi: reg_no menentukan baris mana "
+            "yang di-update (No. Akun boleh diganti), kolom sistem (account_no_flag, status_aktif, "
+            "status_otorisasi) otomatis diabaikan.",
+        ])
     return _resp(wb, f"template_{path.strip('/').replace('/', '_')}.xlsx")
 
 
-async def _find_existing(e, tbl, ident, kantor, cabang, session):
-    """(found, gl_reg_no) — COA matched on account_no (its PK carries reg_no)."""
+async def _find_existing(e, tbl, ident, kantor, cabang, session, *, reg_no=None):
+    """(found, gl_reg_no) — COA addresses a row by reg_no when the file
+    carries one (Export always does), otherwise by account_no."""
     if e["table"] == "setup_gl_master":
-        conds = [tbl.c.id_kantor == kantor, tbl.c.account_no == ident, tbl.c.status_data == 1]
+        conds = [tbl.c.id_kantor == kantor, tbl.c.status_data == 1]
+        if reg_no is not None:
+            conds.append(tbl.c.reg_no == int(reg_no))
+        else:
+            conds.append(tbl.c.account_no == ident)
         row = (await session.execute(
             select(tbl.c.reg_no).where(*conds).order_by(tbl.c.reg_no).limit(1)
         )).first()
@@ -293,6 +323,16 @@ async def _find_existing(e, tbl, ident, kantor, cabang, session):
         conds.append(tbl.c.id_cabang == cabang)
     row = (await session.execute(select(tbl).where(*conds).limit(1))).first()
     return (row is not None), None
+
+
+async def _coa_no_taken(tbl, kantor, account_no, exclude_reg, session) -> bool:
+    """COA rename guard: another active account already owns account_no."""
+    return bool(await session.scalar(
+        select(func.count()).select_from(tbl).where(
+            tbl.c.id_kantor == kantor, tbl.c.account_no == account_no,
+            tbl.c.status_data == 1, tbl.c.reg_no != int(exclude_reg),
+        )
+    ))
 
 
 @router.post("/io/preview")
@@ -335,9 +375,12 @@ async def io_preview(
     importable = _importable_cols(e, tbl)
     imp_set, req = set(importable), _required_cols(e, tbl, importable)
     kantor, cabang = ctx(user)
+    coa = e["table"] == "setup_gl_master"
 
     verdicts, payload = [], []
     seen_ids: set[str] = set()
+    seen_regs: set[str] = set()
+    ignored: set[str] = set()
     counts = {"insert": 0, "update": 0, "error": 0}
     for n, raw_row in enumerate(grid[1:], start=2):
         if raw_row is None or all(v is None or (isinstance(v, str) and not v.strip())
@@ -346,7 +389,10 @@ async def io_preview(
         vals, errs = {}, []
         for i, col in canon.items():
             if col not in imp_set:
-                errs.append(f"kolom '{col}' tidak boleh diimpor")
+                # system column (status_aktif, status_otorisasi, account_no_flag,
+                # audit...) — Export carries them but import never sets them:
+                # skip with a note instead of failing the whole round-trip
+                ignored.add(col)
                 continue
             try:
                 vals[col] = _coerce(tbl.c[col], raw_row[i] if i < len(raw_row) else None)
@@ -356,17 +402,31 @@ async def io_preview(
             if vals.get(c) in (None, ""):
                 errs.append(f"kolom wajib '{c}' kosong")
         ident = str(vals.get(e["id_col"]) or "").strip()
+        reg_file = str(vals.get("reg_no")).strip() if vals.get("reg_no") not in (None, "") else ""
         action = "error"
         reg_no = None
         if ident and not errs and ident in seen_ids:
             errs.append("duplikat dalam file yang sama (baris sebelumnya memakai id ini)")
         elif ident:
             seen_ids.add(ident)
+        if coa and reg_file and not errs and reg_file in seen_regs:
+            errs.append(f"duplikat dalam file: baris sebelumnya memakai reg_no {reg_file}")
+        elif coa and reg_file:
+            seen_regs.add(reg_file)
         if ident and not errs:
-            found, reg_no = await _find_existing(e, tbl, ident, kantor, cabang, session)
-            coa = e["table"] == "setup_gl_master"
-            if found:
-                if update_ok:
+            found, reg_no = await _find_existing(
+                e, tbl, ident, kantor, cabang, session,
+                reg_no=int(reg_file) if reg_file else None)
+            if coa and reg_file and not found:
+                action = "error"
+                errs.append(f"reg_no {reg_file} tidak ditemukan — kalau akunnya sudah "
+                            "dihapus, kosongkan reg_no untuk membuatnya baru")
+            elif found:
+                if coa and vals.get("account_no") and await _coa_no_taken(
+                        tbl, kantor, str(vals["account_no"]), reg_no, session):
+                    action = "error"
+                    errs.append(f"No. Akun '{vals['account_no']}' sudah dipakai akun lain")
+                elif update_ok:
                     action = "update"
                 else:
                     action = "error"
@@ -388,8 +448,8 @@ async def io_preview(
     token = secrets.token_urlsafe(9)
     PENDING[token] = {"path": path, "rows": payload, "user_sub": user.get("sub", ""),
                       "created": time.time()}
-    return {"token": token, "unknown_columns": unknown, "rows": verdicts,
-            "summary": counts}
+    return {"token": token, "unknown_columns": unknown,
+            "ignored_columns": sorted(ignored), "rows": verdicts, "summary": counts}
 
 
 @router.post("/io/commit")
@@ -410,6 +470,7 @@ async def io_commit(
     tbl = await get_table(e["table"])
     kantor, cabang = ctx(user)
     results, done = [], {"insert": 0, "update": 0}
+    coa = e["table"] == "setup_gl_master"
     for r in job["rows"]:
         if r["action"] not in ("insert", "update"):
             continue
@@ -419,10 +480,22 @@ async def io_commit(
                     await pre_create(e["table"], r["values"], kantor, session)
                     await insert_row(session, e["table"], r["values"], user)
                 else:
-                    extra = ([tbl.c.reg_no == r["reg_no"]]
-                             if r.get("reg_no") is not None else None)
-                    await update_row(session, e["table"], e["id_col"], r["id"], r["values"],
-                                     user, cabang_scoped=e["cabang_scoped"], extra_where=extra)
+                    vals_upd = r["values"]
+                    if coa:
+                        # reg_no (resolved at preview) addresses the row — it is
+                        # identity, never SET; renaming account_no is exactly
+                        # what the update must write, mirror the legacy flag
+                        vals_upd = {k: v for k, v in vals_upd.items() if k != "reg_no"}
+                        if vals_upd.get("account_no"):
+                            vals_upd["account_no_flag"] = vals_upd["account_no"]
+                    if coa and r.get("reg_no") is not None:
+                        # reg_no is an int column — bind the int, not a string
+                        await update_row(session, e["table"], e["id_col"], r["reg_no"],
+                                         vals_upd, user, cabang_scoped=e["cabang_scoped"],
+                                         ident_col="reg_no")
+                    else:
+                        await update_row(session, e["table"], e["id_col"], r["id"], vals_upd,
+                                         user, cabang_scoped=e["cabang_scoped"])
             done[r["action"]] += 1
             results.append({"n": r["n"], "id": r["id"], "ok": True, "action": r["action"]})
         except Exception as ex:  # per-row savepoint: one bad row never kills the batch
