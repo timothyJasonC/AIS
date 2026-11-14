@@ -47,6 +47,11 @@ register_doc(router, "/sales/delivery-orders", DocSpec(
     consumes=(("id_sales_order", "sales_order", "id_sales_order", "qty",
                "sales_order_item_details"),),
     synth_totals=(("so_total_price", "sales_order", "id_sales_order", "id_sales_order", "grand_total"),),
+    # DO lines have no price of their own — an invoice referenced to a DO gets
+    # its money from the SO line / item default (legacy
+    # delivery_order_item_details_display join)
+    price_from_source=("sales_order_item_details", "id_sales_order", "so_",
+                       "item_sales", "default_selling_price"),
     wh_from_detail=("nama_warehouse", "delivery_order_item_details", "id_delivery_order", "warehouse"),
     list_cols=("id_delivery_order", "id_sales_order", "delivery_order_date", "po_number",
                "fob", "id_customer", "shipment_date", "status_aktif", "status_otorisasi"),

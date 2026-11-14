@@ -87,13 +87,25 @@ export interface ChainSource {
   typeMap?: Record<string, string>; // discriminator value -> source apiPath
   apiPath?: string; // fixed source path (used when no typeField)
   linkCol?: string; // raw snake_case column to inject into every copied line
+  // FieldDef key -> extra source columns tried BEFORE the name-derived ones.
+  // A delivery_order / receive_item line stores quantity but no money, so the
+  // backend decorates those rows with the upstream SO/PO line's values under a
+  // prefixed name (so_price / so_tax_rate / po_discount_percent, plus
+  // so_default_price / po_default_price from the item's own default). An invoice
+  // copied from a DO/RI has nothing else to take a price from.
+  lineAlias?: Record<string, string[]>;
 }
 
 // Resolve the source row's column for a destination FieldDef — try the declared
 // dataKey, the keymap column, then relaxed variants (id_warehouse <-> warehouse
 // differ between legacy detail tables).
-function srcValue(src: any, f: FieldDef): string | null {
-  const guessed = [f.dataKey, spKeyToCol(f.key), f.key.toLowerCase()].filter(Boolean) as string[];
+function srcValue(src: any, f: FieldDef, extraCols: string[] = []): string | null {
+  const guessed = [
+    ...extraCols,
+    f.dataKey,
+    spKeyToCol(f.key),
+    f.key.toLowerCase(),
+  ].filter(Boolean) as string[];
   const relaxed: string[] = [];
   for (const c of guessed) {
     if (c.startsWith("id_")) relaxed.push(c.slice(3));
@@ -111,10 +123,11 @@ function mapSourceLine(
   detailFields: FieldDef[],
   linkCol?: string,
   linkVal?: string,
+  lineAlias?: Record<string, string[]>,
 ): Record<string, string> {
   const body: Record<string, string> = {};
   for (const f of detailFields) {
-    const v = srcValue(src, f);
+    const v = srcValue(src, f, lineAlias?.[f.key] ?? []);
     if (v !== null) body[f.key] = v;
   }
   if (linkCol && linkVal) body[linkCol] = linkVal;
@@ -319,22 +332,38 @@ export function DocPage({
     const srcRows = (sd.rows || []) as any[];
     let copied = 0;
     let failed = 0;
+    let reason = "";
+    const wantsPrice = detailFields.some((f) => f.key === "Price");
     for (const s of srcRows) {
-      const body = mapSourceLine(s, detailFields, chainSource?.linkCol, srcId);
+      const body = mapSourceLine(s, detailFields, chainSource?.linkCol, srcId,
+                                 chainSource?.lineAlias);
       if (!body["IDItem"]) {
         // row without an item is not a line item we can recreate (defensive —
         // every chained detail table keys its rows on IDItem)
         failed++;
         continue;
       }
+      if (wantsPrice && (body.Price ?? "") === "") {
+        // price NOT NULL on the invoice detail table — without a nudge here the
+        // row just vanishes behind a raw database error
+        failed++;
+        reason = `item ${body.IDItem}: harga kosong di ${srcId} dan di master item (isi harga satuan manual di tab Detail)`;
+        continue;
+      }
+      if ((body.TotalPrice ?? "") === "") {
+        // the money columns came from the destination's own math, not from the
+        // document being copied (a delivery/receipt line has no total either)
+        Object.assign(body, applyLineMath(body, detailFields));
+      }
       try {
         await api(`${apiPath}/${dstId}/details`, { method: "POST", body });
         copied++;
-      } catch {
+      } catch (e: any) {
         failed++;
+        reason = e.message;
       }
     }
-    return { copied, failed, total: srcRows.length };
+    return { copied, failed, total: srcRows.length, reason };
   }
 
   async function createHeader() {
@@ -356,9 +385,9 @@ export function DocPage({
         const srcPath = chainSourcePath(values);
         if (srcId && srcPath) {
           try {
-            const { copied, failed, total } = await copyDetailsFrom(srcPath, srcId, res.id_register);
+            const { copied, failed, total, reason } = await copyDetailsFrom(srcPath, srcId, res.id_register);
             notice += ` — ${copied}/${total} baris disalin dari ${srcId}`;
-            if (failed) notice += ` (${failed} gagal)`;
+            if (failed) notice += ` (${failed} gagal${reason ? `: ${reason}` : ""})`;
           } catch (e: any) {
             notice += ` — tapi salin baris dari ${srcId} gagal: ${e.message}`;
           }
@@ -493,9 +522,9 @@ export function DocPage({
     setBusy(true);
     setError("");
     try {
-      const { copied, failed, total } = await copyDetailsFrom(srcPath, srcId, docId(selected));
+      const { copied, failed, total, reason } = await copyDetailsFrom(srcPath, srcId, docId(selected));
       let notice = `${copied}/${total} baris disalin dari ${srcId}`;
-      if (failed) notice += ` (${failed} gagal)`;
+      if (failed) notice += ` (${failed} gagal${reason ? `: ${reason}` : ""})`;
       setNotice(notice + ".");
       await reloadDetails();
       await reloadAutoHeader();

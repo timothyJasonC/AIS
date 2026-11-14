@@ -16,6 +16,17 @@ export default function SalesInvoicePage() {
         refField: "IDReferenceForm",
         typeField: "ReferenceFormType",
         typeMap: { SO: "/sales/orders", DO: "/sales/delivery-orders" },
+        // A DO line has no money columns at all — the backend decorates them
+        // with the SO line's values (so_*) and the item's default selling price,
+        // exactly like the legacy delivery_order_item_details_display join.
+        lineAlias: {
+          Price: ["so_price", "so_default_price"],
+          DiscountPercent: ["so_discount_percent"],
+          DiscountDecimal: ["so_discount_decimal"],
+          TaxRate: ["so_tax_rate"],
+          TaxCode: ["so_tax_code"],
+          Unit: ["so_unit"],
+        },
       }}
       headerColumns={[
         { key: "id_transaction_invoice", label: "Invoice No.", className: "font-mono" },

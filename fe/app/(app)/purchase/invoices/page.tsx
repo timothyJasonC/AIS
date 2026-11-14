@@ -163,6 +163,17 @@ export default function PurchaseInvoicesPage() {
         refField: "IDReferenceForm",
         typeField: "ReferenceFormType",
         typeMap: { PO: "/purchase/orders", RI: "/purchase/receive-items" },
+        // Receive Item line hanya menyimpan base_price; harga & pajak diambil dari
+        //baris PO (po_*) atau harga vendor di master item — persis join
+        //receive_item_item_details_display versi legacy.
+        lineAlias: {
+          Price: ["po_price", "po_default_price"],
+          DiscountPercent: ["po_discount_percent"],
+          DiscountDecimal: ["po_discount_decimal"],
+          TaxRate: ["po_tax_rate"],
+          TaxCode: ["po_tax_code"],
+          Unit: ["po_unit"],
+        },
       }}
       headerColumns={headerColumns}
       headerFields={headerFields}

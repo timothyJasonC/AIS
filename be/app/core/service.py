@@ -116,7 +116,13 @@ async def check_period(session, kantor: str, doc_date) -> None:
 
 # ---------- id counter (mirrors ref_sys loops inside *_create SPs) ----------
 
-async def next_id(session, kantor: str, ref_code: str, table: str, id_col: str) -> str:
+async def next_id(session, kantor: str, ref_code: str, table: str, id_col: str,
+                  width: int = MAX_ID_WIDTH) -> str:
+    """Allocate the next identifier from the legacy ref_sys counter.
+
+    `width` is the zero-pad width: most legacy counters pad to 5, but
+    id_cabang is varchar(6) and SP setup_kantor_create used @Iterasi = 6.
+    """
     if not re.match(r"^[A-Za-z0-9_]+$", ref_code):
         raise ApiLogicError(f"bad counter code {ref_code!r}")
     ref = await get_table("ref_sys")
@@ -143,7 +149,7 @@ async def next_id(session, kantor: str, ref_code: str, table: str, id_col: str) 
 
     for _ in range(100):
         counter += 1
-        candidate = str(counter).rjust(MAX_ID_WIDTH, "0")
+        candidate = str(counter).rjust(width, "0")
         clash = await session.scalar(
             select(func.count()).select_from(tbl).where(
                 tbl.c.id_kantor == kantor, col == candidate, tbl.c.status_data == 1

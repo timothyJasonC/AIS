@@ -33,6 +33,7 @@ from ..core.service import (
     ctx,
     envelope,
     insert_row,
+    next_id,
     row_to_json,
     set_authorized,
     soft_delete,
@@ -91,7 +92,13 @@ def register_setup(
     kantor_only: bool = False,
     allow_delete: bool = True,
     list_cols: tuple[str, ...] = (),
+    ref_code: str | None = None,
+    id_width: int = 5,
 ):
+    """`ref_code` mirrors the legacy *_create SP: when set, an empty id is
+    allocated from the ref_sys counter (setup_kantor/CBG assigns the branch
+    code itself — the old SP had no IDCabang param at all). `id_width` is the
+    counter's zero-pad width (6 for id_cabang, 5 for most legacy masters)."""
     required = required if required is not None else (id_col,)
     @router.get(path)
     async def lst(
@@ -121,6 +128,9 @@ def register_setup(
         kantor, cabang = ctx(user)
         values = await map_payload(body, table, None)
         ident = str(values.get(id_col, "") or "").strip()
+        if not ident and ref_code:
+            ident = await next_id(session, kantor, ref_code, table, id_col, width=id_width)
+            values[id_col] = ident
         if not ident:
             raise ApiLogicError(f"field '{id_col}' is required")
         tbl = await get_table(table)
@@ -185,6 +195,11 @@ def register_setup(
 async def pre_create(table: str, values: dict, kantor: str, session: AsyncSession) -> None:
     """setup_gl_master primary key includes reg_no — the legacy create SP
     assigned max(reg_no)+1; do the same here. Also mirror account_no_flag."""
+    if table == "setup_kantor":
+        # SP setup_kantor_create: an active branch never carries a non-aktif date.
+        if str(values.get("status_aktif", "") or "").strip() in ("1", "true", "True"):
+            values["tanggal_non_aktif"] = None
+        return
     if table != "setup_gl_master":
         return
     sg = await get_table("setup_gl_master")
@@ -232,8 +247,12 @@ async def _decorate(table: str, rows: list[dict], kantor: str, session: AsyncSes
 # entities with no FE page (item-categories, working-areas, employees) keep
 # the full select. Audit/geo columns are never selected by a list.
 
+# NB: kode cabang is system-assigned, never typed — the legacy SP
+# setup_kantor_create has no IDCabang param, it pulls the next code from the
+# ref_sys 'CBG' counter and zero-pads to 6 (id_cabang is varchar(6)).
 register_setup("/setup/branches", "setup_kantor", "id_cabang",
                name_col="nama_kantor", kantor_only=True,
+               ref_code="CBG", id_width=6,
                list_cols=("id_cabang", "id_cabang_induk", "nama_kantor", "alamat", "dati2",
                           "kodepos", "id_negara", "npwp", "no_telp", "no_hp", "no_fax",
                           "email", "nama_kepala_cabang", "tanggal_aktif", "tanggal_non_aktif",

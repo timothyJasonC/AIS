@@ -41,6 +41,11 @@ register_doc(router, "/purchase/receive-items", DocSpec(
     # received) / 4 (fully received) against live receive_item rows
     consumes=(("id_purchase_order", "purchase_order", "id_purchase_order", "qty",
                "purchase_order_item_details"),),
+    # same as the delivery-order side: a receive-item line only stores base_price,
+    # so a purchase invoice referenced to an RI bills off the PO line / the item's
+    # vendor price (legacy receive_item_item_details_display join)
+    price_from_source=("purchase_order_item_details", "id_purchase_order", "po_",
+                       "item_purchase", "purchase_price"),
     wh_from_detail=("nama_warehouse", "receive_item_item_details", "id_receive_item", "warehouse"),
     po_received_sync=True,
     list_cols=("id_receive_item", "receive_item_date", "receipt_no", "shipment_date",

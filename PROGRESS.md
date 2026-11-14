@@ -1,7 +1,9 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-14 (sesi 16: **batch parity "Sisa kerja #5" semua** — budget dept,
-> OB dept, day-off, tipe transaksi, item grouping, parameter sistem, reverse jurnal, batch aset).
+> Status terakhir: 2026-11-14 (sesi 17: **chain-copy baris invoice dari SO/DO & PO/RI bener** —
+> baris DO/RI sekarang bawa harga dr SO/PO + master item, gagal copy tampil di notice).
+> Sebelumnya sesi 16: batch parity "Sisa kerja #5" semua — budget dept, OB dept, day-off,
+> tipe transaksi, item grouping, parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
 ## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-14 sesi 16
@@ -57,7 +59,10 @@ SELESAI & TERUJI curl E2E (data uji dibersihkan fisik):
 
 STATUS AGENT SAAT CHECKPOINT (jalan, file mereka sendiri — JANGAN disentuh sampai laporan masuk):
 - agent budget (`routers/budget.py` + fe /setup/budget + /setup/dept-openings) — BELUM LAPOR
-- agent item grouping (`routers/item_grouping.py` + fe /inventory/groupings) — BELUM LAPOR
+- agent item grouping (`routers/item_grouping.py` + fe /inventory/groupings) — BE sudah masuk &
+  jalan; FE-nya tidak pernah jadi (link sidebar 404). fe /inventory/groupings ditulis manual di
+  sesi 2026-11-14 (grid master + dialog hybrid kode + akun GL resolve BE + dialog detail item;
+  guard otorisasi ditampilkan read-only), tsc bersih, fe image di-rebuild.
 - agent parameter sistem (`routers/sysconfig.py` + fe /setup/config; CRUD penuh system_config,
   deviasi: legacy cuma bisa edit row existing & kosong selamanya) — BELUM LAPOR
 - agent batch aset (edit `routers/assets.py` + fe /assets: import xlsx/csv guard pola jurnal,
@@ -136,6 +141,49 @@ _(riwayat sesi 11 ke bawah tetap di bawah — cari "sesi 11" dst)_
   rentang SEPANJANG sama yang bersebelahan (meta.prev_from/prev_to) — 2026-01-01..11-30
   membandingkan 2025-02-01..12-31; pakai from=2026-01-01 to=2026-12-31 utk bandingkan
   TAHUN PENUH 2025 persis. Neraca `compare=year` = saldo per 31 Des tahun sebelumnya ✓. Handler call-site sudah async semua, tinggal await.
+**Chain-copy baris invoice dari SO/DO jalan lagi (sesi 17, 2026-11-14, keluhan user):**
+- Gejala user: bikin sales invoice, reference (SO/DO) sudah diisi, tab Detail kosong —
+  "0 baris" tanpa pesan apa-apa. Purchase invoice ← Receive Item kena bug yang sama.
+- Akar masalah (bukan di FE copy-nya, tapi di data sumber): `delivery_order_item_details`
+  sama sekali TIDAK punya kolom harga (hanya qty/warehouse), `receive_item_item_details`
+  cuma `base_price`. chain-copy sesi 14 mapping dari kolom sumber → body POST tanpa
+  `Price` → BE nolak `NotNullViolation` di `transaction_invoice_item_details.price`,
+  dan FE `catch {}` per baris bikin kegagalan hilang tanpa jejak. Jadi invoice dari DO
+  memang tidak pernah bisa bawa baris.
+- BE `DocSpec.price_from_source(src_details, ref_col, prefix, fb_table, fb_price_col)`
+  + `_attach_source_prices()` di `_details_all` = port join
+  `delivery_order_item_details_display` / `receive_item_item_details_display` versi legacy:
+  baris DO/RI didekorasi kolom baris SO/PO untuk item yg sama
+  (`so_price, so_unit, so_vat, so_tax_code, so_tax_rate, so_total_price,
+  so_discount_percent, so_discount_decimal` / `po_*`) + harga default master item
+  (`so_default_price` dr `item_sales.default_selling_price` / `po_default_price` dr
+  `item_purchase.purchase_price`). Dipasang di DO (sales.py) & RI (purchase.py).
+  Nama kolom sengaja tanpa nama legacy `so_sales_price`/`po_purchase_price` — kontrak API
+  baru, kolom DB tetap legacy.
+- FE `ChainSource.lineAlias{fieldDefKey -> kolom sumber tambahan}` (dicoba SEBELUM guess
+  nama kolom): invoice sales pakai `so_*`, purchase invoice pakai `po_*` → Price/Discount/
+  TaxRate/TaxCode/Unit ketarik dari SO/PO walau sumbernya DO/RI. `copyDetailsFrom` kini:
+  (a) kalau baris punya `Price` tapi `TotalPrice` kosong → derive pakai `applyLineMath`
+  (rumus sama dgn editor baris), (b) baris tanpa harga tidak dikirim + alasan eksplisit
+  ("item X: harga kosong di DO 00003 dan di master item"), (c) `reason` error pertama
+  ikut ditampilkan di notice create & tombol "Salin baris dari sumber" (dulu ditelan).
+- Verifikasi (port FE->API 1:1 via skrip, BUKAN klik browser): DO 00003→invoice
+  1/1 baris, price 5jt dr SO 00005, header subtotal/grand 5jt OTOMATIS; DO 00002→1/1,
+  price 1jt disc 10% → total 900rb, tax_rate 15 → PPN 135rb, grand 1.035.000 (sama persis
+  angka SO 00004); SO 00003 (tanpa DO) → 1/1; RI baru → detail muncul `po_price 250rb,
+  po_tax_rate 11, po_discount_percent 10`. tsc bersih, fe image rebuilt, chunk
+  `sales/invoices/page-*.js` + shared chunk 3405 mengandung kode baru (grep bundle).
+- Data uji dihapus fisik (invoice 00003-00007 + detailnya, baris SO 00003, PO 00001 +
+  RI 00001) + ref_sys dipadatkan (TRINV→2, PRORD/RITEM→0); backfill start BE melepas
+  mark basi (SO 00003 & DO 00002/00003 kembali 1). TIDAK ada jurnal tersisa (semua uji
+  belum diotorisasi).
+- GAP TERBUKA yang ketemu sambil cek (belum diperbaiki): field **"Taxable" di form detail
+  6 halaman dokumen tidak pernah masuk ke DB** — kolom flag-nya `vat`, FE kirim key
+  "Taxable" → `map_payload` buang key tak dikenal (lihat `map_payload` docstring:
+  unknown keys dropped, tolerant ala SP legacy). PPN tetap benar krn TaxRate/TotalVat
+  jalan; cuma flag per-baris hilang. Kandidat: DOC_EXCEPTIONS
+  `{"Taxable": "vat"}` per tabel *_item_details + alias `Taxable:["vat","so_vat"]` di copy.
+
 **Dashboard role-aware (sesi 13, 2026-11-12, permintaan user):**
 - Frontend lama ternyata TIDAK punya dashboard berfungsi — `Pages/Dashboard.aspx`
   cangkang kosong (markup + Page_Load kosong), redirect login di-comment, file
@@ -712,3 +760,24 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   dihapus fisik (GL+header+asset+bank+counter JIVN/JCLN/MJEN/PAYN/PAYMT/DEPN/DISP/FASN,
   TRINV→9) — TB demo 168.899,232 D=K, neraca 106.576,621 balanced. FE image rebuilt;
   9 halaman 200. Build fe pertama gagal transient, ulangan plain-build sukses.
+
+- [x] **Form Kantor Cabang (`/setup/branches`) 400 "field 'id_cabang' is required".**
+  Akar: kode cabang itu bukan input user. SP lama `setup_kantor_create` TIDAK punya
+  param `IN IDCabang` — dia alokasi sendiri dari counter `ref_sys` (`id_ref='CBG'`,
+  `id_cabang='000000'`, pad 6 digit, skip kode yang sudah dipakai). Jalur generik
+  `register_setup` menuntut PK dikirim, dan form FE malah nyaji "Kode Cabang" sebagai
+  textbox biasa tanpa tanda wajib → user isi semua field yang diminta, kode kosong,
+  ditolak 400.
+  Fix: `register_setup` +`ref_code`/`id_width` → `create()` alokasi via `next_id`
+  (counter lama, bukan max(id)+1), branches didaftarkan `ref_code="CBG", id_width=6`
+  (`next_id` dapat arg `width`, default tetap 5 — `id_cabang` varchar(6), SP-nya
+  `@Iterasi = 6`). Field FE `IDCabang` jadi `auto: true` (read-only, "(otomatis)").
+  Kode eksplisit tetap dihormati (jalur import/IO) + dup-precheck seperti sebelumnya.
+  Ikut sekalian: `pre_create` setup_kantor meniru SP — `status_aktif=1` memaksa
+  `tanggal_non_aktif` NULL. `insert_row` sudah setdefault `id_cabang` dari token,
+  jadi tanpa fix ini cabang baru bakal ketempel cabang si pembuat (000001) — diverifikasi
+  tidak terjadi: baris baru dapat 000002/000003, id_cabang si user tidak kebawa.
+  Uji curl: create tanpa IDCabang → 000002, create lagi → 000003 (counter CBG=2→3),
+  PUT edit keying IDCabang OK, kode eksplisit nabrak → "ID already exists.",
+  authorize OK, status_aktif=0 tetap menyimpan tanggal_non_aktif. Data uji dihapus
+  fisik (setup_kantor + baris counter CBG) — DB balik ke 1 kantor seed.

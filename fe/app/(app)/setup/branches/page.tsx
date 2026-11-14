@@ -21,7 +21,9 @@ export default function BranchesPage() {
         { key: "nama_kepala_cabang", label: "Kepala Cabang" },
       ]}
       formFields={[
-        { key: "IDCabang", label: "Kode Cabang", half: true },
+        // Kode cabang dialokasikan BE dari counter ref_sys 'CBG' (pola SP lama
+        // setup_kantor_create, yang memang tidak punya param IDCabang).
+        { key: "IDCabang", label: "Kode Cabang", auto: true, half: true },
         { key: "IDCabangInduk", label: "Kode Kantor Induk", half: true },
         { key: "NamaKantor", label: "Nama Kantor", required: true, half: true },
         { key: "AlamatKantor", label: "Alamat" },

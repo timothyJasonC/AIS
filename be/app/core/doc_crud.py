@@ -45,6 +45,7 @@ from .service import (
     ctx,
     envelope,
     insert_row,
+    jsonable,
     next_id,
     row_to_json,
     set_authorized,
@@ -93,6 +94,19 @@ class DocSpec:
     # from the list — the one2one the legacy app enforced (DO/RI pickers pass
     # field2=All instead, since partial delivery/receipt is legitimate).
     consumes: tuple[tuple[str, str, str, str, str], ...] = ()
+    # Delivery / receipt lines carry quantity but NO money of their own
+    # (delivery_order_item_details has no price column at all,
+    # receive_item_item_details only base_price). Legacy
+    # delivery_order_item_details_display / receive_item_item_details_display
+    # therefore joined the linked source document's line for the SAME item
+    # (so_sales_price / so_vat / so_tax_code / so_tax_rate / so_total_price /
+    # so_discount_percent / so_discount_decimal, po_* on the purchase side) plus
+    # the item's default price (item_sales.default_selling_price /
+    # item_purchase.purchase_price) — without it an invoice built from a DO/RI
+    # has nothing to bill. Same decoration here, named {prefix}{column}:
+    #   (source details table, this doc's header ref col, prefix,
+    #    fallback item table, fallback price column)
+    price_from_source: tuple[str, str, str, str, str] | None = None
     # Columns the list endpoint SELECTs (empty -> auto set from the spec, see
     # _auto_list_cols). The list view only renders these + the decoration
     # aliases; the full header row is fetched via GET {path}/{id}.
@@ -952,6 +966,51 @@ async def _header_row_or_fail(session, spec: DocSpec, row_id: str, kantor: str, 
         raise ApiLogicError("data not found")
 
 
+# Columns copied off the source document's line by _attach_source_prices. unit
+# is included because a delivery/receipt line's own unit is often blank while
+# the ordered line carries it.
+PRICE_JOIN_COLS = ("price", "unit", "vat", "tax_code", "tax_rate", "total_price",
+                   "discount_percent", "discount_decimal")
+
+
+async def _attach_source_prices(session, spec: DocSpec, row_id: str,
+                                rows: list[dict], kantor: str, cabang: str) -> None:
+    """Decorate DO / RI detail rows with the money the line itself does not
+    store — the port of the SO / PO join inside the legacy
+    delivery_order_item_details_display and receive_item_item_details_display
+    SPs. For every item on this document we read the linked source document's
+    line and expose its columns as {prefix}{column} (so_price, so_tax_rate,
+    po_discount_percent, ...), plus {prefix}default_price from the item's
+    own default. The FE chain copy (invoice <- DO/RI) reads exactly these."""
+    src_details, ref_col, prefix, fb_table, fb_price_col = spec.price_from_source
+    items = {str(r.get("id_item") or "").strip() for r in rows} - {""}
+    if not items:
+        return
+
+    hdr = await _header_row(session, spec, row_id, kantor, cabang)
+    src_id = str((hdr._mapping.get(ref_col) if hdr else None) or "").strip()
+
+    lines: dict[str, dict] = {}
+    if src_id:
+        sd = await get_table(src_details)
+        if ref_col in sd.c:
+            conds = [sd.c.id_kantor == kantor, sd.c[ref_col] == src_id,
+                     sd.c.id_item.in_(items)]
+            if "id_cabang" in sd.c:
+                conds.append(sd.c.id_cabang == cabang)
+            for r in await session.execute(select(sd).where(*conds)):
+                m = r._mapping
+                lines[str(m["id_item"])] = {
+                    f"{prefix}{c}": jsonable(m[c]) for c in PRICE_JOIN_COLS if c in sd.c
+                }
+
+    defaults = await _map(session, fb_table, "id_item", fb_price_col, kantor)
+    for row in rows:
+        item = str(row.get("id_item") or "")
+        row.update(lines.get(item, {}))
+        row[f"{prefix}default_price"] = jsonable(defaults.get(item))
+
+
 async def _details_all(session, spec: DocSpec, row_id: str, kantor: str, cabang: str) -> list[dict]:
     tbl = await get_table(spec.details_table)
     conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id]
@@ -959,4 +1018,6 @@ async def _details_all(session, spec: DocSpec, row_id: str, kantor: str, cabang:
         conds.append(tbl.c.id_cabang == cabang)
     res = await session.execute(select(tbl).where(*conds))
     rows = [row_to_json(dict(r._mapping)) for r in res]
+    if spec.price_from_source:
+        await _attach_source_prices(session, spec, row_id, rows, kantor, cabang)
     return await _decorate_details(session, rows, kantor)
