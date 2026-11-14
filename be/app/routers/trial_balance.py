@@ -21,6 +21,9 @@ status_transaksi=1), scoped to the token's cabang; COA leaves come from
         the year (today when year == current): revenue pairs debit the P&L
         account and credit retained earnings, expense pairs the other way.
         Refuses re-closing an open JCL-YYYY or a year without P&L movement.
+        Gate (port closing_verification legacy): ALSO refused while department
+        budget / opening-balance rows are un-authorized — the preview exposes
+        the same counts as guard.closing_gate so the FE can warn up front.
   POST /reports/closing/unpost {year}     void_legs() all active JCL-YYYY legs.
 
 post_pairs()/void_legs() (core/posting.py) stay the ONLY GL write path.
@@ -258,6 +261,40 @@ async def _active_closing_legs(session, cabang: str, year: int) -> list:
     )).fetchall()
 
 
+async def _closing_gate(session, kantor: str) -> dict:
+    """Port of the closing-verification check inside the legacy
+    closing_verification(_unauthorize) SPs: year closing is REFUSED while
+    department setup data is still un-authorized. The SP counted active rows
+    scoped by id_kantor only (no cabang filter) — kept as-is. Only the two
+    department tables are checked here; the legacy SP swept more modules
+    (purchase returns etc.), those verifiers were never part of the remake's
+    posting path.
+
+    Returns {label: count} for offending tables; empty dict = gate clear.
+    """
+    gate = {}
+    for table, label in (("department_budget", "Budget Department"),
+                         ("department_opening_balance", "OB Department")):
+        t = await get_table(table)
+        n = await session.scalar(
+            select(func.count()).select_from(t).where(
+                t.c.id_kantor == kantor,
+                t.c.status_data == 1,
+                t.c.status_otorisasi == 0,
+            )
+        ) or 0
+        if n:
+            gate[label] = int(n)
+    return gate
+
+
+def _gate_message(gate: dict) -> str:
+    return ("Tutup buku ditolak — masih ada data setup BELUM diotorisasi: "
+            + ", ".join(f"{label} ({n} baris)" for label, n in gate.items())
+            + ". Otorisasi dulu lewat menu Setup > Budget Department / "
+              "OB Department (atau hapus barisnya).")
+
+
 async def _pnl_nets(session, kantor: str, cabang: str, year: int) -> tuple[list[dict], dict, float]:
     """Net movement per P&L LEAF account (class 4/5/6) over Jan1..Dec31 of
     `year`, excluding the year's own active JCL closing legs.
@@ -336,6 +373,8 @@ async def closing_preview(
             "already_closed": bool(legs),
             "package": legs[0].no_package if legs else None,
             "no_dokumen": f"JCL-{year}",
+            # empty dict = clear; {label: count} = post would be rejected
+            "closing_gate": await _closing_gate(session, kantor),
         },
     }
 
@@ -353,6 +392,10 @@ async def closing_post(
     if await _active_closing_legs(session, cabang, year):
         raise ApiLogicError(
             f"Tahun {year} sudah ditutup (jurnal JCL-{year}) — unpost dulu")
+
+    gate = await _closing_gate(session, kantor)
+    if gate:
+        raise ApiLogicError(_gate_message(gate))
 
     retained = await _leaf_info(session, kantor, retained_acc)
     if retained["account_no"] == "":

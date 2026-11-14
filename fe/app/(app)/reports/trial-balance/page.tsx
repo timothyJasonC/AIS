@@ -107,7 +107,14 @@ interface ClosingRow {
 interface ClosingPreview {
   rows: ClosingRow[];
   laba_rugi: number;
-  guard: { already_closed: boolean; package: string | null; no_dokumen: string };
+  guard: {
+    already_closed: boolean;
+    package: string | null;
+    no_dokumen: string;
+    // port gerbang closing_verification legacy: {label: jumlah baris belum
+    // diotorisasi}; {} = aman. Post akan ditolak BE selama masih ada isinya.
+    closing_gate?: Record<string, number>;
+  };
 }
 
 function ClosingWizard({
@@ -169,8 +176,12 @@ function ClosingWizard({
     }
   };
 
+  const gate = preview?.guard.closing_gate ?? {};
+  const gateLabels = Object.entries(gate);
+  const postBlocked = gateLabels.length > 0;
+
   const post = async () => {
-    if (!preview || preview.guard.already_closed || !preview.rows.length) return;
+    if (!preview || preview.guard.already_closed || !preview.rows.length || postBlocked) return;
     if (
       !(await confirmAction({
         title: `Tutup Buku ${year}`,
@@ -241,6 +252,26 @@ function ClosingWizard({
         </div>
       )}
 
+      {preview && !closed && gateLabels.length > 0 && (
+        <div className="mt-3 flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span>
+            Tutup buku <b>ditolak</b> selama masih ada data setup belum diotorisasi:{" "}
+            {gateLabels.map(([label, n]) => (
+              <b key={label}>
+                {label} {n} baris
+              </b>
+            )).reduce((a, b) => (
+              <>
+                {a}, {b}
+              </>
+            ))}
+            . Otorisasi dulu lewat menu <b>Setup &gt; Budget Department</b> /{" "}
+            <b>Setup &gt; OB Department</b> (atau hapus barisnya), lalu muat ulang preview.
+          </span>
+        </div>
+      )}
+
       {preview && (
         <>
           <table className="w-full text-sm mt-4">
@@ -295,7 +326,11 @@ function ClosingWizard({
       <div className="flex justify-end gap-2 mt-4">
         <Button variant="secondary" onClick={onClose}>Tutup</Button>
         {canClose ? (
-          <Button onClick={post} disabled={!preview || closed || !preview.rows.length || busy === "post"}>
+          <Button
+            onClick={post}
+            disabled={!preview || closed || postBlocked || !preview.rows.length || busy === "post"}
+            title={postBlocked ? "Ada Budget/OB Department belum diotorisasi" : undefined}
+          >
             <Lock size={14} className="inline -mt-0.5 mr-1" />
             {busy === "post" ? "Menutup…" : "Tutup Buku"}
           </Button>

@@ -22,8 +22,10 @@ export default function GlAccountsPage() {
       formFields={[
         // list rows key this as account_no; setup_gl_master_update also keys the
         // row by RegNumber (list column reg_no) — prefill both via dataKey.
+        // BE (sejak fix edit GL): RegNumber = identitas baris (PK reg_no), No.
+        // Akun boleh diganti asal tidak bentrok dengan akun lain.
         { key: "AccountNumber", dataKey: "account_no", label: "No. Akun", required: true, half: true },
-        { key: "RegNumber", dataKey: "reg_no", label: "No. Register (otomatis)", type: "number", readOnly: true, half: true },
+        { key: "RegNumber", dataKey: "reg_no", label: "No. Register (identitas baris)", type: "number", readOnly: true, half: true },
         {
           key: "AccountNoParent",
           label: "Akun Induk",

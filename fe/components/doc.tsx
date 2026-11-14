@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Plus, Pencil, RefreshCw, Search, Trash2, BadgeCheck, ShieldOff, ShieldX, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
@@ -146,6 +146,7 @@ export function DocPage({
   canAuthorize = true,
   chainSource,
   otherFees = false,
+  detailExtra,
 }: {
   title: string;
   apiPath: string;
@@ -161,6 +162,12 @@ export function DocPage({
   // SO/PO/invoice pages. The legacy ASP.NET grid had this; the remake FE
   // expose-nya baru sesi 2026-11-13 (BE-nya sudah ada sejak awal).
   otherFees?: boolean;
+  // opt-in info panel rendered at the bottom of the Detail card on the record
+  // view, fed the live detail-row form values + header form values (sesi 18:
+  // Item Order shows the picked department's month budget — legacy
+  // ItemOrder.aspx DisplayDepartmentItem). Return null to render nothing.
+  detailExtra?: (detailValues: Record<string, string>,
+                 headerValues: Record<string, string>) => ReactNode;
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -770,6 +777,7 @@ export function DocPage({
               </div>
             </>
           )}
+          {detailExtra?.(detailValues, values)}
         </div>
 
         {otherFees && (

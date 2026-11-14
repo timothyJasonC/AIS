@@ -50,7 +50,11 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
     },
     "setup_department": {"DeskripsiDepartment": "deskripsi"},
     "setup_taxes": {"DeskripsiTaxes": "deskripsi"},
-    "setup_gl_master": {"AccountNumber": "account_no", "GLValue": "gl_value", "GLDeskripsi": "deskripsi"},
+    # RegNumber = the PK (reg_no): the legacy setup_gl_master_update SP keys the
+    # row by it, and the FE edit form always sends it. Without this exception
+    # the camel heuristic turns it into "reg_number" and it silently vanishes.
+    "setup_gl_master": {"AccountNumber": "account_no", "RegNumber": "reg_no",
+                        "GLValue": "gl_value", "GLDeskripsi": "deskripsi"},
     "setup_transaksi": {
         "KeteranganTrx": "keterangan", "DeskripsiTrx": "deskripsi",
         "ModulDebit": "modul_debit", "ModulCredit": "modul_credit",
