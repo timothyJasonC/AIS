@@ -866,3 +866,15 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   PUT edit keying IDCabang OK, kode eksplisit nabrak → "ID already exists.",
   authorize OK, status_aktif=0 tetap menyimpan tanggal_non_aktif. Data uji dihapus
   fisik (setup_kantor + baris counter CBG) — DB balik ke 1 kantor seed.
+
+- [x] **2026-11-16: dropdown "Kelas Akun" (00003) label 4/5 ketuker** — bug user: form
+  GL akun nyaji "Expense (4)" padahal list kolom Kelas udah bener ("Pendapatan").
+  Akar: 2 sumber label beda — list pake `CLASS_LABELS` statis di `be/app/routers/setup.py`
+  (4=Pendapatan, 5=Harga Pokok, 6=Beban), dropdown `refCode:"00003"` baca
+  `ref_umum_detil` hasil seed `ref_master.py` (legacy backup: 4=Expense, 5=Income —
+  kebalik dari konvensi COA kita). Fix: tukar 2 label di `REF_DETAIL_ROWS`
+  (4=Income, 5=Expense) + `UPDATE` 2 baris existing di DB (WHERE guard label lama,
+  label hasil rename perusahaan aman ke-skip). BE nggak perlu rebuild — opsi dibaca
+  runtime dari DB; fix file cuma ngaruh ke seed volume baru. Verifikasi psql:
+  00003 → 4=Income, 5=Expense. NB: dropdown masih label EN, list label ID —
+  bisa disatuin nanti kalau mau (REF_LABELS belum punya entri 00003).
