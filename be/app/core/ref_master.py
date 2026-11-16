@@ -12,8 +12,12 @@ REF_DETAIL_ROWS: list[tuple[str, str, str]] = [
     ("00003", "2", "Liability"),
     ("00003", "3", "Equity"),
     ("00003", "4", "Income"),
-    ("00003", "5", "Expense"),
-    ("00003", "6", "Administrative"),
+    # Deviasi dari dictionary legacy (00003 legacy: 4=Expense, 5=Income,
+    # 6=Administrat3ive — urutan kodenya kacau): remake mengikuti desain COA
+    # bootstrap (core/seed.py: 5=HPP, 6=Beban) dan CLASS_LABELS reports.py
+    # ("5"=HPP, "6"="BEBAN"). Kelas 6 = beban murni; kelas 5 = HPP/administrative.
+    ("00003", "5", "Administrative"),
+    ("00003", "6", "Expense"),
     ("00004", "01", "General Ledger"),
     ("00004", "02", "Cash"),
     ("00004", "03", "Bank Account"),
