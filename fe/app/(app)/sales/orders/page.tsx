@@ -114,7 +114,7 @@ export default function SalesOrderPage() {
           half: true,
           optionsFrom: { path: "/setup/warehouses", value: "id_warehouse", label: "warehouse_name" },
         },
-        { key: "Taxable", label: "Taxable", type: "checkbox", half: true },
+        { key: "Taxable", dataKey: "vat", label: "Taxable", type: "checkbox", half: true },
         { key: "TaxRate", label: "Tax Rate (%)", type: "number", half: true },
         {
           key: "TaxCode",

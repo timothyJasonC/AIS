@@ -119,6 +119,18 @@ DOC_EXCEPTIONS: dict[str, dict[str, str]] = {
     "transaction_invoice_other_fees": {"GlAccount": "gl_account", "GlAccountName": "gl_account_name", "Price": "price"},
 }
 
+# checkbox per-baris "Taxable" (8 layar dokumen) -> flag kolom `vat` (integer
+# 0/1; legacy: checked ? "1" : "0", SalesOrder.aspx.cs:1027). Heuristik
+# camel->snake nebak "taxable" yang bukan kolom, jadi tanpa entri ini key
+# dibuang DIAM-DIAM dan flag per-baris gak pernah masuk DB (GAP sesi 17 —
+# pola identik dgn bug GLAccount adjustment). delivery/receive detail gak
+# ikut: tabelnya emang gak punya kolom vat.
+for _t in ("sales_quotation_item_details", "sales_order_item_details",
+           "transaction_invoice_item_details", "sales_return_item_details",
+           "purchase_quotation_item_details", "purchase_order_item_details",
+           "purchase_return_item_details"):
+    DOC_EXCEPTIONS.setdefault(_t, {})["Taxable"] = "vat"
+
 # shared audit/status keys accepted on every table
 COMMON_EXCEPTIONS = {
     "StatusAktif": "status_aktif",

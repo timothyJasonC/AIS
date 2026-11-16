@@ -26,6 +26,8 @@ export default function SalesInvoicePage() {
           TaxRate: ["so_tax_rate"],
           TaxCode: ["so_tax_code"],
           Unit: ["so_unit"],
+          // flag per-baris: DO gak nyimpen vat -> ambil dari baris SO (so_vat)
+          Taxable: ["vat", "so_vat"],
         },
       }}
       headerColumns={[
@@ -147,7 +149,7 @@ export default function SalesInvoicePage() {
           half: true,
           optionsFrom: { path: "/setup/warehouses", value: "id_warehouse", label: "warehouse_name" },
         },
-        { key: "Taxable", label: "Taxable", type: "checkbox", half: true },
+        { key: "Taxable", dataKey: "vat", label: "Taxable", type: "checkbox", half: true },
         { key: "TaxRate", label: "Tax Rate (%)", type: "number", half: true },
         { key: "ItemCost", label: "Item Cost", type: "number", half: true },
         {

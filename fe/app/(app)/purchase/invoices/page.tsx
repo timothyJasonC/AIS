@@ -132,6 +132,8 @@ const detailFields: FieldDef[] = [
   },
   {
     key: "Taxable",
+    // kolom aslinya `vat` (flag 0/1) — key legacy SP beda, prefill butuh dataKey
+    dataKey: "vat",
     label: "Kena PPN",
     type: "select",
     half: true,
@@ -173,6 +175,8 @@ export default function PurchaseInvoicesPage() {
           TaxRate: ["po_tax_rate"],
           TaxCode: ["po_tax_code"],
           Unit: ["po_unit"],
+          // flag per-baris: RI gak nyimpen vat -> ambil dari baris PO (po_vat)
+          Taxable: ["vat", "po_vat"],
         },
       }}
       headerColumns={headerColumns}

@@ -1004,3 +1004,23 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   sesudah, add draf OK, add ke grouping terotorisasi → pesan guard, dup → pesan
   ramah, delete OK, baris uji dibersihin. tsc --noEmit bersih, halaman slug
   compile 200.
+
+- [x] **2026-11-17: bug flag per-baris "Taxable" gak pernah ke DB** (tutup GAP TERBUKA
+  sesi 17) — checkbox "Taxable" (4 layar sales) / select "Kena PPN" (4 layar purchase)
+  kirim key `Taxable`; heuristik camel→snake nebak "taxable" (bukan kolom) → key dibuang
+  diam-diam → kolom `vat` (integer 0/1, cek legacy SalesOrder.aspx.cs:1027
+  checked?"1":"0") di 7 tabel *_item_details selalu NULL. delivery/receive gak kena —
+  tabelnya emang gak punya vat. Fix: BE params.py DOC_EXCEPTIONS +loop 7 tabel detail
+  {"Taxable": "vat"}; FE 8 halaman +`dataKey: "vat"` di FieldDef (prefill edit
+  dok.tsx:494 bacanya lewat dataKey — spKeyToCol "taxable" meleset dua sisi, pola
+  identik GLAccount adjustment); chain-copy invoice lineAlias +`Taxable:["vat",
+  "so_vat"]` (sales) / `["vat","po_vat"]` (purchase) — baris invoice dari DO/RI ambil
+  flag dari baris SO/PO (dekorasi PRICE_JOIN_COLS so_vat/po_vat udah ada, cuma belum
+  dirujuk). Rantai SO→invoice & PO→invoice cukup dataKey (tabel sumber punya vat).
+  Uji curl live: quotation draft baru, 2 baris Taxable 1/0 → GET details vat 1/0,
+  PUT flip → vat 0, DO details show so_vat ke-dekorasi; quotation uji dihapus.
+  NB temuan sambil cek: jurnal invoice/pembayaran/bayar remake PAKAI KONSTANTA
+  hardcoded (doc_crud 738-740: 1103/4101/2102/5101/1104/1101/2101), halaman Setup
+  Transaksi (setup_transaksi, acc_debit/acc_credit per kode) tồn-crud doang —
+  belum dikonsumsi posting. User nanya perlu custom/di-setup? — diskusi, BELUM
+  diputuskan/dikerjakan.

@@ -98,6 +98,8 @@ const detailFields: FieldDef[] = [
   },
   {
     key: "Taxable",
+    // kolom aslinya `vat` (flag 0/1) — key legacy SP beda, prefill butuh dataKey
+    dataKey: "vat",
     label: "Kena PPN",
     type: "select",
     half: true,

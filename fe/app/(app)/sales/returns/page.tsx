@@ -102,7 +102,7 @@ export default function SalesReturnPage() {
           half: true,
           optionsFrom: { path: "/setup/departments", value: "id_department", label: "nama_department" },
         },
-        { key: "Taxable", label: "Taxable", type: "checkbox", half: true },
+        { key: "Taxable", dataKey: "vat", label: "Taxable", type: "checkbox", half: true },
         { key: "TaxRate", label: "Tax Rate (%)", type: "number", half: true },
         {
           key: "TaxCode",
