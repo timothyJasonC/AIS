@@ -4,6 +4,7 @@
 // (id = everything before the first dash in the slug)
 import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
+import { ItemGroupingCard } from "@/components/item_grouping_card";
 import { idFromSlug } from "@/lib/slug";
 
 export default function ItemDetailPage() {
@@ -35,6 +36,7 @@ export default function ItemDetailPage() {
           ],
         },
       ]}
+      footer={<ItemGroupingCard idItem={id} />}
     />
   );
 }

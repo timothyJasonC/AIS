@@ -2,6 +2,7 @@
 
 import { DocPage } from "@/components/doc";
 import { ColumnDef, FieldDef } from "@/components/crud";
+import { api } from "@/lib/api";
 
 const headerColumns: ColumnDef[] = [
   { key: "id_item_transfer", label: "No. Transfer", className: "font-mono" },
@@ -71,6 +72,10 @@ const detailFields: FieldDef[] = [
   { key: "Quantity", label: "Qty Transfer", type: "number", required: true, half: true },
 ];
 
+// Referensi Item Order = blueprint line: saat header dibuat dgn referensi,
+// DocPage.chainSource menyalin baris item_order_details ke transfer (qty = qty
+// permintaan; user tinggal koreksi). current_quantity utk baris salinan diisi
+// default 0 oleh BE (snapshot, lihat DocSpec.detail_defaults).
 export default function ItemTransfersPage() {
   return (
     <DocPage
@@ -82,6 +87,25 @@ export default function ItemTransfersPage() {
       headerFields={headerFields}
       detailColumns={detailColumns}
       detailFields={detailFields}
+      chainSource={{ refField: "IDItemOrder", apiPath: "/inventory/orders", linkCol: "id_item_order" }}
+      detailPickFill={async (fieldKey, picked, { headerValues }) => {
+        if (fieldKey !== "IDItem") return null;
+        const patch: Record<string, string> = {};
+        // Unit <- master item (kolom item_unit = kode setup_item_unit)
+        try {
+          const r = await api("/items", { query: { q1: picked, page_size: 1 } });
+          const it = (r.rows || []).find((x: any) => String(x.id_item) === picked) || r.rows?.[0];
+          if (it?.item_unit) patch.Unit = String(it.item_unit);
+        } catch { /* biarkan manual */ }
+        // Qty Saat Ini <- stok gudang ASAL transfer (header Warehouse Asal)
+        try {
+          const st = await api("/inventory/stock", { query: { id_item: picked } });
+          const wh = (headerValues["IDWarehouseFrom"] ?? "").trim();
+          const row = (st.rows || []).find((x: any) => String(x.id_warehouse || "") === wh);
+          patch.CurrentQuantity = String(row?.qty ?? 0);
+        } catch { /* biarkan manual */ }
+        return Object.keys(patch).length ? patch : null;
+      }}
     />
   );
 }

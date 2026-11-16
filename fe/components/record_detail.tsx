@@ -6,7 +6,7 @@
 // read-only for now; editing still happens from the list page.
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, StatusBadges, formatCell } from "@/components/ui";
@@ -33,6 +33,7 @@ export function RecordDetail({
   codeKey,
   sections,
   documentsPath,
+  footer,
 }: {
   apiPath: string;
   id: string;
@@ -44,6 +45,9 @@ export function RecordDetail({
   // chatter Odoo-style: endpoint GET {documentsPath} -> rows dokumen terkait.
   // Dipakai customer/vendor (masters.py _PARTNER_DOCS); item tidak.
   documentsPath?: string;
+  // kartu interaktif tambahan (punya fetch/state sendiri) di antara sections
+  // dan Riwayat — dipakai item utk kartu Item Grouping.
+  footer?: ReactNode;
 }) {
   const [row, setRow] = useState<any | null>(null);
   const [docs, setDocs] = useState<any[]>([]);
@@ -134,6 +138,8 @@ export function RecordDetail({
             </div>
           </div>
         ))}
+
+      {row && footer}
 
       {row && documentsPath && (
         <div className="bg-white rounded-lg border border-slate-200">

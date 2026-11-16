@@ -10,6 +10,8 @@ Endpoints per entity (same REST shape the FE already consumes):
   PUT    {path}                       -> update (period gate)
   DELETE {path}/{id}                  -> soft delete (must un-authorize first)
   POST   {path}/{id}/authorize        -> authorize / un-authorize
+                                         (inventory docs also post/reverse
+                                          the stock mutasi — core/stock.py)
   GET|POST|DELETE {path}/{id}/details -> child rows (blocked while authorized)
   GET|POST|DELETE {path}/{id}/other-fees (optional)
 
@@ -24,7 +26,7 @@ Parity with the legacy SP bodies:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy import and_, case, func, or_, select, update
@@ -34,6 +36,7 @@ from .db import get_session
 from .metadata import get_table
 from .params import map_payload
 from .posting import post_pairs, void_legs
+from .stock import STOCK_DOCS, post_document, unpost_document
 from .registry import register_io
 from .security import get_current_user
 from .service import (
@@ -111,6 +114,11 @@ class DocSpec:
     # _auto_list_cols). The list view only renders these + the decoration
     # aliases; the full header row is fetched via GET {path}/{id}.
     list_cols: tuple[str, ...] = ()
+    # Column defaults applied on EVERY detail-row add (chain-copy bodies and
+    # hand-built bodies alike) — exists because some legacy detail tables are
+    # NOT NULL on snapshot columns the copy has nothing for
+    # (item_transfer/item_adjustment_details.current_quantity).
+    detail_defaults: dict = field(default_factory=dict)
     # Extra columns q1 LIKE-searches in addition to the id column.
     search_cols: tuple[str, ...] = ()
 
@@ -171,6 +179,12 @@ async def _decorate_headers(session, spec: DocSpec, rows: list[dict], kantor: st
     whs = {}
     if spec.wh_from or spec.wh_to or spec.id_warehouse or spec.wh_from_detail:
         whs = await _map_wh(session, kantor)
+    # legacy *_display aliases (item_adjustment_display): nama_gl = account name.
+    # NB keyed on the table's column, NOT on the row payload: _detail_wh below
+    # injects `warehouse` keys into list rows, so a row-only check would pay
+    # the COA lookup on every document list that has a warehouse detail.
+    gls = await _map(session, "setup_gl_master", "account_no", "account_name", kantor) \
+        if "gl_account" in (await get_table(spec.table)).c else {}
     totals: dict[str, dict] = {}
     for out_key, ref_table, hdr_col, ref_id_col, ref_out_col in spec.synth_totals:
         totals[(out_key, hdr_col)] = await _totals(
@@ -199,6 +213,8 @@ async def _decorate_headers(session, spec: DocSpec, rows: list[dict], kantor: st
             row["warehouse_to_name"] = whs.get(str(row.get(spec.wh_to) or ""))
         if spec.id_warehouse:
             row["nama_warehouse"] = whs.get(str(row.get(spec.id_warehouse) or ""))
+        if str(row.get("gl_account") or "").strip():
+            row["nama_gl"] = gls.get(str(row["gl_account"]))
         for out_key, _ref_table, hdr_col, _ref_id_col, _ref_out_col in spec.synth_totals:
             row[out_key] = totals[(out_key, hdr_col)].get(str(row.get(hdr_col) or ""))
     if spec.wh_from_detail:
@@ -460,7 +476,16 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         user: dict = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ):
-        """Authorize / un-authorize. For sales & purchase INVOICES this also
+        """Authorize / un-authorize.
+
+        Stock movement (STOCK_DOCS in core/stock.py — receive_item,
+        delivery_order, purchase/sales return, item transfer, item adjustment):
+        authorize POSTS the mutasi (item.current_qty/total, item_saldo,
+        qty_item_by_warehouse day rows, item_history) with a no-negative-stock
+        gate; un-authorize reverses it (refused if the stock was already
+        consumed). Posted exactly once per actual flag transition.
+
+        For sales & purchase INVOICES this also
         posts / voids the GL journal (kode JINV/PINV, no_dokumen = invoice id):
         sales -> Piutang 1103 / Pendapatan 4101 + PPN 2102 (all demo COA leaf
         codes) plus HPP 5101 / Persediaan 1104 when the header carries a
@@ -470,14 +495,24 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         un-authorize-then-delete flow leaves no ghost journals)."""
         status = int(body.get("status", 1))
         kantor, cabang = ctx(user)
+        sdoc = STOCK_DOCS.get(spec.table)
         header = None
-        if spec.invoice_type is not None:
+        if spec.invoice_type is not None or sdoc is not None:
             header = await _header_row(session, spec, row_id, kantor, cabang)
             if header is None:
                 raise ApiLogicError("data not found")
+        message = ""
+        if sdoc is not None:
+            # the ledger mutation must run exactly once per real otorisasi
+            # flip — the previous flag state guards against double posting
+            # (a same-status re-send just re-stamps otorisasi_date below)
+            if int(getattr(header, "status_otorisasi", 0) or 0) != status:
+                hm = row_to_json(dict(header._mapping))
+                message = (await post_document(session, user, sdoc, row_id, hm)
+                           if status == 1 else
+                           await unpost_document(session, user, sdoc, row_id, hm))
         await set_authorized(session, spec.table, spec.id_col, row_id, user, status,
                              date_field=spec.date_col, extra_where=[await _invoice_cond(spec)] if spec.invoice_type is not None else None)
-        message = ""
         if spec.invoice_type is not None:
             kode = "JINV" if spec.invoice_type == 1 else "PINV"
             mt = await get_table("master_transaksi")
@@ -529,7 +564,8 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             kantor, cabang = ctx(user)
             await _require_mutable_header(session, spec, row_id, kantor, cabang)
             values = await map_payload(body, spec.details_table, None)
-            await add_detail(session, spec.details_table, spec.id_col, row_id, values, user)
+            await add_detail(session, spec.details_table, spec.id_col, row_id, values, user,
+                             defaults=spec.detail_defaults or None)
             if spec.po_received_sync:
                 await _bump_po_received(session, values)
             await _recalc_totals(session, spec, row_id, kantor, cabang)

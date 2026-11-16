@@ -11,7 +11,93 @@
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-14 sesi 19
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-16 sesi 20
+
+**MUTASI STOK (permintaan user: "ada request buat bikinin mutasi stock fitur
+yg blm di inventory, coba kerjain").**
+Port SP legacy `transaksi_inventory_update` + helper-nya (`item_saldo_create`,
+`qty_item_by_warehouse_create`, `recalculate_item_saldo` /
+`recalculate_qty_item_by_warehouse`) ke service layer BARU:
+`be/app/core/stock.py`. Routing setup_transaksi modul-007 legacy (yang emang
+ga diport) diganti arah per TIPE dokumen: receive_item=MASUK (valuasi
+base_price, moving-average di-reblend), sales_return=MASUK (item_cost),
+delivery_order & purchase_return=KELUAR (valuasi current_price rata-rata
+berjalan), item_transfer=KELUAR dari warehouse_from + MASUK ke warehouse_to
+(nilai current_price kedua sisi; same-warehouse di-skip), item_adjustment:
+tipe 1=Penambahan masuk, tipe 2=Pengurangan keluar (nilai current_price).
+Hook di authorize endpoint `doc_crud.py`: authorize MENULIS mutasi + gerbang
+stok tak boleh minus (global item.current_qty DAN saldo live harian gudang
+start+dr−cr), un-authorize MEMBATALKAN persis simetris (DITOLAK kalau stok
+udah terlanjur kepakai — legacy membiarkan drift negatif, remake menolak),
+idempoten (hanya jalan pas flag otorisasi beneran berubah). Yang ditulis:
+`item.current_qty/current_total/current_price` + day row `item_saldo`
+(account_no_actual = cabang+item) + day row `qty_item_by_warehouse` +
+`item_history` (key_param RI/PR/DO/SR/TRF/ADJ, dan 'OB' utk opening).
+Day row hanya untuk hari yang bermutasi (legacy pra-create 31 baris nol);
+recalc saldo jalan dari tanggal posting s/d baris TERAKHIR pair lintas bulan
+(legacy cuma sampai akhir bulan lalu membekukan bulan berikutnya). Guard:
+kode gudang wajib ada di setup_warehouse ('' = CENTRE boleh).
+
+MIGRASI/REPAIR: `docker compose exec -T be python -m app.scripts.recalc_stock`
+[=kantor/cabang] — wipe + rebuild total ledger dari item_opening_balance +
+semua dokumen terotorisasi (validate OFF, saldo negatif akhir dilaporkan).
+SUDAH dijalankan di DB dev sesi ini: dokumen lama pra-fitur (DO warehouse
+kosong, barang ga pernah diterima) kini jujur tampil negatif — item 00001
+CENTRE −3, item 00002 +2; un-authorize DO lama tsb aman (cuma ngembaliin
+stok), user bisa isi warehouse bener lalu authorize ulang. seed_demo kini
+memanggil rebuild_stock di akhir (demo sengaja over-sell → warning negatif
+expected). `GET /inventory/stock` jadi ledger-first (end_balance row terakhir
+per item+gudang, kolom `qty`), fallback item_opening_balance utk item tanpa
+mutasi; row didekorasi nama_item/item_unit/warehouse_name ('' → CENTRE).
+FE BARU: halaman `/inventory/stock` ("Stok Sekarang" + item sidebar Inventory)
+— tabel saldo per item+gudang; klik baris → Dialog kartu mutasi (saldo
+awal/masuk/keluar/akhir per hari + HPP rata-rata + nilai persediaan) dari
+endpoint BARU `GET /inventory/stock/ledger?id_item&id_warehouse`. fe image
+di-rebuild (tsc bersih); /inventory/stock & /inventory/orders = 200, tapi
+layout (app) gate auth di client → konten cuma muncul di browser: klik-uji
+user BELUM.
+
+BUG IKUTAN (laporan user, form Item Transfer error "field 'warehouse_from'
+is required"): header item_transfer belum punya entri DOC_EXCEPTIONS di
+`core/params.py` — FE key IDWarehouseFrom/IDWarehouseTo nebak-heuristic jadi
+id_warehouse_from (bukan kolom) → ilang → required. Kini dipetakan ke
+warehouse_from/warehouse_to (keymap FE gak perlu berubah: FieldDef transfer
+sudah declare dataKey + prefill via full[dataKey]). Verified curl dgn body
+persis payload FE: create sukses, header round-trip, tes dihapus. BE hot
+reload, FE gak di-rebuild buat fix ini. (Form transfer FE rupanya BELUM PERNAH
+bisa save sebelum sesi ini — bug laten porting.)
+
+ITEM TRANSFER ← ITEM ORDER (permintaan user: "harusnya otomatis ngisi line nya
+sesuai referensi + auto isi field berkaitan"): page transfer kini opt-in
+`chainSource={{refField IDItemOrder, apiPath /inventory/orders, linkCol
+id_item_order}}` — line item_order_details (qty+unit) disalin otomatis begitu
+header dibuat dgn referensi (mesanisme lama SO→DO/PO→RI, HANYA saat create —
+transfer lama yg detailnya kosong ga terisi, recreate). Snapshot NOT NULL
+`current_quantity` yg ga ada di sumber: DocSpec BARU `detail_defaults`
+(default dict, diterapkan di details_add; transfer & adjustment = 0). Autofill
+interaktif: prop DocPage BARU `detailPickFill(fieldKey, picked, ctx{detail
+values+header values}) -> patch` — dipanggil dr setDetailAuto saat field
+optionsFrom berubah; transfer: IDItem -> Unit (item master) + CurrentQuantity
+(stok di gudang ASAL via /inventory/stock), adjustment: IDItem ->
+CurrentQuantity (stok gudang header). Gagal fetch = diam, manual tetap jalan.
+fe rebuild; curl: detail transfer/adjustment tanpa current_quantity kini
+ kebentuk (snapshot 0), halaman2 200. Klik-uji browser user belum.
+
+curl E2E (DB dev): RI +10 @5000 (price blend, ledger gudang+saldo+history ok)
+→ DO 15 DITOLAK "stok ... tidak cukup: saldo global 10" → edit 4 → SUKSES
+(sisa 6) → authorize 2x ga dobel → un-authorize DO & RI balikin persis,
+history terhapus; adjustment +5 ok, −100 DITOLAK; gudang 'GHOST1' DITOLAK;
+transfer WH001→WH002 nulis 2 ledger + item_saldo ikut, un-authorize balikin
+dua gudang; semua dokumen uji dihapus, ledger balik dr=cr saldo 0.
+Residu ditinggal di DB dev (disengaja): gudang WH001+WH002 (dibikin utk tes;
+WH002 belum kepake).
+
+BELUM / sengaja di luar scope: jurnal GL uang utk dokumen inventory (tetap
+cuma invoice JINV/PINV), material_in_used (tabel ada, UI/router remake ga ada
+→ ga diport), SN/batch, validasi per-tanggal-efek (cek saldo SEKARANG, sama
+kayak legacy).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-14 sesi 19
 
 **FIX GL ACCOUNT: edit "data not found" + import/export COA bolak-balik (laporan user:**
 "ga bisa edit account nya… malah data not found"; "export tuh munculin id biar bisa update";
@@ -878,3 +964,43 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   runtime dari DB; fix file cuma ngaruh ke seed volume baru. Verifikasi psql:
   00003 → 4=Income, 5=Expense. NB: dropdown masih label EN, list label ID —
   bisa disatuin nanti kalau mau (REF_LABELS belum punya entri 00003).
+
+- [x] **2026-11-16: Item Adjustment gagal "field 'gl_account' is required"** — bug user:
+  form udah keisi semua tapi create ditolak. Akar: key FE `GLAccount` — heuristik
+  camel→snake (`params.py`/`keymap.ts`) nebak "glaccount" (gak ada batas lower→Upper
+  di "GL") → bukan kolom → key dibuang diam-diam → `check_required` lihat kosong.
+  Prefill edit juga kena (spKeyToCol sama-sama meleset). Fix: key jadi `GlAccount`
+  (konvensi lain-fees; heuristik → `gl_account` dua sisi) — tanpa exception table.
+  Sekalian 2 kolom list adjustment selalu kosong: `warehouse` → `nama_warehouse`
+  (dekorasi yang udah ada), `nama_gl` belum didekorasi BE → `_decorate_headers` +lookup
+  `setup_gl_master` → `nama_gl` (alias SP display lama; guardnya keyed ke
+  `get_table(spec.table).c` BUKAN isi rows — `_detail_wh` nyuntik key `warehouse`
+  ke rows list dokumen ber-detail-gudang, check berbasis row salah deteksi &
+  bayar lookup COA tiap list delivery/receive; delivery order cs. emang gak punya
+  kolom gl_account di header jadi aman nol lookup). Uji curl live (2x, round-2
+  pasca-guard): key lama → persis error dilaporkan; key baru → create OK
+  (gl_account keisi), list adjustment nampilin nama_gl+nama_warehouse, list
+  delivery-orders normal, GET header buat prefill ada gl_account. Baris uji
+  dihapus (soft) dua-duanya.
+
+- [x] **2026-11-16: kartu Item Grouping di halaman detail item** — fitur user:
+  "/items/[slug] perlu bisa ngelola grouping langsung dari item, gak muter lewat
+  halaman Item Grouping." RecordDetail +prop `footer` (slot kartu interaktif
+  antara sections & Riwayat, dirender kalau row ke-load). Komponen baru
+  `fe/components/item_grouping_card.tsx`: list grouping si item + tambah
+  (picker + qty default 1 + unit bawaan unit master via GET /{kode}) + keluarkan
+  (per-baris, cuma kalau draf). Mutasi NEMPAT di endpoint master yang udah ada
+  (POST/DELETE {grouping}/details) — semua guard BE ikut: grouping terotorisasi
+  nolak (FE ngasih hint amber sebelum user kena 400, dr status hasil GET master),
+  RBAC pake useModuleLevel("/inventory/item-groupings") ala halaman grouping
+  (level 0 = kartu ilang, <2 = read-only). BE item_grouping.py: endpoint baru
+  GET /inventory/item-groupings/by-item/{id_item} (join detail×master aktif,
+  bawa status_otorisasi+master_unit+nama_unit; route literal "by-item" gak
+  nabrak /{row_id} segments), _decorate +`nama_grouping` (deskripsi, fallback
+  kode — grouping gak punya kolom nama, labelKey SearchSelect butuh kolom isi),
+  details_add +guard dup "Item X sudah masuk grouping Y" (sebelumnya
+  UniqueViolation mentah 400; kartu bikin do-add umum) + FE filter ngilangin
+  grouping yang udah di-follow item dari picker. Uji curl live: by-item sblm/
+  sesudah, add draf OK, add ke grouping terotorisasi → pesan guard, dup → pesan
+  ramah, delete OK, baris uji dibersihin. tsc --noEmit bersih, halaman slug
+  compile 200.

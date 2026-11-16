@@ -23,6 +23,7 @@ from sqlalchemy import func, insert, select, update
 from ..core.db import close_engine, get_session_factory, init_engine
 from ..core.metadata import get_table
 from ..core.service import add_detail, ctx, insert_row, next_id
+from ..core.stock import rebuild_stock
 
 R = random.Random(7)
 KANTOR, CABANG = "02040001", "000001"
@@ -255,7 +256,10 @@ async def seed_sales_loop(session, cust_ids, item_ids, docs):
             "sales_return_date": rnd_date(), "id_customer": cust_ids[0],
             "subtotal": st, "total_vat": vt, "grand_total": gt, "status_otorisasi": 1}, USER)
         for l in ret_lines:
-            await add_detail(session, "sales_return_item_details", "id_sales_return", ret_id, l, USER)
+            # id_warehouse so the return lands in the stock ledger (a blank
+            # warehouse posts against the ''/centre ledger)
+            await add_detail(session, "sales_return_item_details", "id_sales_return",
+                             ret_id, {**l, "id_warehouse": "WH001"}, USER)
     await session.commit()
 
 
@@ -337,10 +341,17 @@ async def main() -> None:
         await seed_sales_loop(session, cust_ids, item_ids, docs)
         await seed_inventory_misc(session, item_ids)
         journals = await seed_journals(session, docs, ob_total)
+        # stock ledger = opening balances + authorized docs (core/stock.py);
+        # demo docs deliberately oversell some items -> the rebuild prints
+        # negative-balance warnings, that is expected for the demo dataset
+        stock = await rebuild_stock(session, KANTOR, CABANG)
+        await session.commit()
     print("DEMO SEED OK")
     print(f"  customers={len(cust_ids)} vendors={len(vend_ids)} items={len(item_ids)}")
     print(f"  sales invoices={len(docs['inv_out'])} purchase invoices={len(docs['inv_in'])}")
     print(f"  GL journal rows={journals}")
+    print(f"  stock ledger: openings={stock['openings']} documents={stock['documents']} "
+          f"movements={stock['movements']} negatives={stock['negatives']}")
     await close_engine()
 
 

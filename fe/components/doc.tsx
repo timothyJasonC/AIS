@@ -147,6 +147,7 @@ export function DocPage({
   chainSource,
   otherFees = false,
   detailExtra,
+  detailPickFill,
 }: {
   title: string;
   apiPath: string;
@@ -168,6 +169,15 @@ export function DocPage({
   // ItemOrder.aspx DisplayDepartmentItem). Return null to render nothing.
   detailExtra?: (detailValues: Record<string, string>,
                  headerValues: Record<string, string>) => ReactNode;
+  // Pick-autofill for the detail-row form (sesi 21): fires when the user picks a
+  // master-data picker (optionsFrom) inside the add/edit line form; the page
+  // returns a patch merged into the live line form (item_transfer: Item ->
+  // Unit + Qty Saat Ini from the asal warehouse's stock). Errors are swallowed:
+  // autofill is convenience, the manual flow stays fully usable.
+  detailPickFill?: (fieldKey: string, pickedValue: string,
+                    ctx: { detailValues: Record<string, string>;
+                          headerValues: Record<string, string> })
+                    => Promise<Record<string, string> | null>;
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -308,9 +318,32 @@ export function DocPage({
     });
   };
 
-  // detail-row editor setter that recomputes derived line math on every change
-  const setDetailAuto = (next: Record<string, string>) =>
-    setDetailValues(applyLineMath(next, detailFields));
+  // detail-row editor setter that recomputes derived line math on every change,
+  // then fires the page's pick-autofill if a master-data picker just changed
+  const setDetailAuto = (next: Record<string, string>) => {
+    const computed = applyLineMath(next, detailFields);
+    setDetailValues(computed);
+    if (!detailPickFill) return;
+    for (const f of detailFields) {
+      if (!f.optionsFrom) continue;
+      const v = (computed[f.key] ?? "").trim();
+      if (v && v !== (detailValues[f.key] ?? "").trim()) void runPickFill(f.key, v, computed);
+    }
+  };
+
+  const runPickFill = async (fieldKey: string, picked: string,
+                             at: Record<string, string>) => {
+    try {
+      const patch = await detailPickFill!(fieldKey, picked, {
+        detailValues: at,
+        headerValues: values,
+      });
+      if (patch && Object.keys(patch).length)
+        setDetailValues((prev) => applyLineMath({ ...prev, ...patch }, detailFields));
+    } catch {
+      /* autofill gagal = diam saja, user tetap bisa isi manual */
+    }
+  };
 
   function openCreate() {
     const init: Record<string, string> = {};

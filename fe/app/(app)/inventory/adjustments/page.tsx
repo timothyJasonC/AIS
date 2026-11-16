@@ -2,11 +2,12 @@
 
 import { DocPage } from "@/components/doc";
 import { ColumnDef, FieldDef } from "@/components/crud";
+import { api } from "@/lib/api";
 
 const headerColumns: ColumnDef[] = [
   { key: "id_item_adjustment", label: "No. Adjustment", className: "font-mono" },
   { key: "item_adjustment_date", label: "Tanggal", className: "whitespace-nowrap" },
-  { key: "warehouse", label: "Warehouse" },
+  { key: "nama_warehouse", label: "Warehouse" },
   { key: "nama_gl", label: "GL Account" },
   { key: "deskripsi", label: "Deskripsi" },
 ];
@@ -22,7 +23,10 @@ const headerFields: FieldDef[] = [
     optionsFrom: { path: "/setup/warehouses", value: "id_warehouse", label: "warehouse_name" },
   },
   {
-    key: "GLAccount",
+    // NOT "GLAccount": the camel->snake heuristic (BE params.py / FE keymap.ts)
+    // turns GLAccount into "glaccount", which maps to no column and gets
+    // silently dropped -> save fails with "field 'gl_account' is required".
+    key: "GlAccount",
     label: "GL Account",
     type: "select",
     half: true,
@@ -87,6 +91,19 @@ export default function ItemAdjustmentsPage() {
       headerFields={headerFields}
       detailColumns={detailColumns}
       detailFields={detailFields}
+      detailPickFill={async (fieldKey, picked, { headerValues }) => {
+        // Qty Saat Ini <- stok item di gudang header adjustment (snapshot;
+        // user tetap boleh menimpanya manual)
+        if (fieldKey !== "IDItem") return null;
+        try {
+          const st = await api("/inventory/stock", { query: { id_item: picked } });
+          const wh = (headerValues["IDWarehouse"] ?? "").trim();
+          const row = (st.rows || []).find((x: any) => String(x.id_warehouse || "") === wh);
+          return { CurrentQuantity: String(row?.qty ?? 0) };
+        } catch {
+          return null;
+        }
+      }}
     />
   );
 }

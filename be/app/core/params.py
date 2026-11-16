@@ -105,6 +105,10 @@ DOC_EXCEPTIONS: dict[str, dict[str, str]] = {
     "purchase_quotation": {"SubTotal": "subtotal"},
     "purchase_order": {"SubTotal": "subtotal"},
     "purchase_return": {"SubTotal": "subtotal"},
+    # item_transfer header warehouse pair (FE keys IDWarehouseFrom/IDWarehouseTo;
+    # the camel heuristic would guess id_warehouse_from — the SP used plain
+    # warehouse_from/warehouse_to columns)
+    "item_transfer": {"IDWarehouseFrom": "warehouse_from", "IDWarehouseTo": "warehouse_to"},
     # these detail tables store the warehouse in a plain `warehouse` column
     "delivery_order_item_details": {"IDWarehouse": "warehouse"},
     "transaction_invoice_item_details": {"IDWarehouse": "warehouse"},

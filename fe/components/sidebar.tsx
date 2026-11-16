@@ -52,6 +52,7 @@ const NAV: NavSection[] = [
   {
     label: "Inventory",
     items: [
+      { label: "Stok Sekarang", href: "/inventory/stock", icon: Boxes, mod: "inventory" },
       { label: "Item Order", href: "/inventory/orders", icon: PackageSearch, mod: "inventory" },
       { label: "Item Transfer", href: "/inventory/transfers", icon: Network, mod: "inventory" },
       { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList, mod: "inventory" },

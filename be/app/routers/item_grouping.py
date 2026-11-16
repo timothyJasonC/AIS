@@ -161,6 +161,9 @@ async def _decorate(session, kantor: str, rows: list[dict]) -> list[dict]:
         row["keterangan_status_aktif"] = refmap.get(("00001", str(row.get("status_aktif"))))
         row["keterangan_status_otorisasi"] = refmap.get(("00002", str(row.get("status_otorisasi"))))
         row["nama_unit"] = units.get(str(row.get("unit") or ""))
+        # label utk picker SearchSelect FE (kartu grouping di halaman item):
+        # grouping gak punya kolom nama, deskripsi bisa kosong -> fallback kode
+        row["nama_grouping"] = str(row.get("deskripsi") or "").strip() or row.get(ID_COL)
     return rows
 
 
@@ -331,6 +334,42 @@ async def _item_names(session, kantor: str, rows: list[dict]) -> list[dict]:
     return rows
 
 
+@router.get("/inventory/item-groupings/by-item/{id_item}")
+async def details_by_item(
+    id_item: str,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Grouping mana saja yang memuat item ini — dipakai kartu "Item Grouping"
+    di halaman detail item (FE /items/[slug]). Master aktif saja (status_data=1);
+    status_otorisasi master ikut dikirim supaya FE bisa menyembunyikan tombol
+    mutasi sesuai guard _require_mutable_master di bawah."""
+    kantor, cabang = ctx(user)
+    dtl = await get_table(DETAIL)
+    mst = await get_table(TABLE)
+    res = await session.execute(
+        select(dtl.c[ID_COL], dtl.c.quantity, dtl.c.unit,
+               mst.c.unit.label("master_unit"), mst.c.deskripsi,
+               mst.c.status_aktif, mst.c.status_otorisasi)
+        .select_from(dtl.join(mst, dtl.c[ID_COL] == mst.c[ID_COL]))
+        .where(dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+               dtl.c.id_item == id_item,
+               mst.c.id_kantor == kantor, mst.c.id_cabang == cabang,
+               mst.c.status_data == 1)
+        .order_by(dtl.c[ID_COL])
+    )
+    rows = [row_to_json(dict(r._mapping)) for r in res]
+    units = sorted({str(r.get("unit") or "") for r in rows if r.get("unit")})
+    su = await get_table("setup_item_unit")
+    unitmap = {str(r._mapping["kode"]): r._mapping["keterangan"] for r in (
+        await session.execute(select(su.c.kode, su.c.keterangan).where(
+            su.c.id_kantor == kantor, su.c.kode.in_(units)))
+    )} if units else {}
+    for r in rows:
+        r["nama_unit"] = unitmap.get(str(r.get("unit") or ""))
+    return {"rows": rows}
+
+
 @router.get("/inventory/item-groupings/{row_id}/details")
 async def details_list(
     row_id: str,
@@ -366,6 +405,17 @@ async def details_add(
     )
     if not found:
         raise ApiLogicError(f"Item '{id_item}' tidak ditemukan (atau sudah dihapus)")
+    # guard remake: item sudah jadi anggota grouping -> pesan jelas, bukan
+    # UniqueViolation mentah dari PK (kartu grouping di halaman item membuat
+    # do/tambah ulang kasus ini jadi umum)
+    dtl = await get_table(DETAIL)
+    dup = await session.scalar(
+        select(func.count()).select_from(dtl).where(
+            dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+            dtl.c[ID_COL] == row_id, dtl.c.id_item == id_item)
+    )
+    if dup:
+        raise ApiLogicError(f"Item '{id_item}' sudah masuk grouping '{row_id}'")
     qty = values.get("quantity")
     if qty in (None, ""):
         raise ApiLogicError("field 'quantity' is required")
