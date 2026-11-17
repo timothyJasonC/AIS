@@ -30,7 +30,12 @@ stages:
       if [ "$CI_ENVIRONMENT_NAME" = staging ]; then
         : "${VAULT_TOKEN:?VAULT_TOKEN kosong - cek variable GitLab (scope staging / protected)}"
         : "${VAULT_PATH_STAGING:?VAULT_PATH_STAGING kosong - cek variable GitLab (scope staging / protected)}"
-        (umask 077; curl -fsS -H "X-Vault-Token: $VAULT_TOKEN" "$VAULT_PATH_STAGING" \
+        # toleran: var bertipe File (isinya path ke file) dan spasi/newline hasil copas
+        url="$VAULT_PATH_STAGING"; [ -f "$url" ] && url="$(cat "$url")"
+        tok="$VAULT_TOKEN"; [ -f "$tok" ] && tok="$(cat "$tok")"
+        url="$(printf %s "$url" | tr -d '[:space:]')"; tok="$(printf %s "$tok" | tr -d '[:space:]')"
+        echo "Relic URL: $url"
+        (umask 077; curl -fsS -H "X-Vault-Token: $tok" "$url" \
           | jq -er '.data.data | to_entries[] | "\(.key)=\(.value)"' > deploy/.env)
       else
         install -m 600 "$ENV_FILE" deploy/.env
