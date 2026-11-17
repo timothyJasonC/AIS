@@ -1,17 +1,18 @@
 stages:
   - deploy
 
-# Server 182: branch main -> bemedion.buana.ai (deploy/docker-compose.yml).
-# ENV_FILE adalah CI/CD Variable bertipe File (isi deploy/.env), scope environment production.
-deploy-production:
+# Server 182, satu runner (shell) untuk dua stack, dipisah lewat STACK/port:
+#   main    -> production (bemedion,         be 3022 / fe 3023)
+#   staging -> staging    (bemedion-staging, be 3024 / fe 3025)
+# ENV_FILE adalah CI/CD Variable bertipe File (isi deploy/.env: DB_*, JWT_*,
+# SEED_ADMIN_*, DEFAULT_ID_*, PUBLIC_URL), satu per environment scope
+# (production & staging), jadi secret/DB/URL tidak pernah tertukar.
+.deploy:
   stage: deploy
   tags:
     - staging-182.253.221.169
-  environment:
-    name: production
-    url: https://bemedion.buana.ai
+  resource_group: $CI_ENVIRONMENT_NAME
   variables:
-    DEPLOY_DIR: /opt/data/bemedion.buana.ai
     REPO_URL: https://repo.buana.ai/buana-ai/median_remake.git
   script:
     - |
@@ -22,9 +23,45 @@ deploy-production:
     - cd "$DEPLOY_DIR"
     - git fetch "$CI_REPOSITORY_URL" "$CI_COMMIT_REF_NAME"
     - git reset --hard FETCH_HEAD
-    - install -m 600 "$ENV_FILE" deploy/.env
+    # RELIC_PATH set (hanya job staging): secret dari Relic (Vault KV v2), token = CI var VAULT_TOKEN.
+    # RELIC_PATH boleh URL penuh, /v1/staging/data/median_remake, atau staging/data/median_remake.
+    # Tanpa RELIC_PATH (production): CI var ENV_FILE seperti biasa.
+    - |
+      if [ -n "$RELIC_PATH" ]; then
+        p="${RELIC_PATH#/}"; p="${p#v1/}"
+        case "$RELIC_PATH" in http*) url="$RELIC_PATH" ;; *) url="https://relic.buana.ai/v1/$p" ;; esac
+        (umask 077; curl -fsS -H "X-Vault-Token: $VAULT_TOKEN" "$url" \
+          | jq -er '.data.data | to_entries[] | "\(.key)=\(.value)"' > deploy/.env)
+      else
+        install -m 600 "$ENV_FILE" deploy/.env
+      fi
     - docker compose -f deploy/docker-compose.yml up -d --build --wait --wait-timeout 300
     - docker image prune -f
-    - curl -fsS http://127.0.0.1:3022/api/health
+    - curl -fsS "http://127.0.0.1:$BE_PORT/api/health"
+
+deploy-production:
+  extends: .deploy
+  environment:
+    name: production
+    url: https://bemedion.buana.ai
+  variables:
+    DEPLOY_DIR: /opt/data/bemedion.buana.ai
+    STACK: bemedion
+    BE_PORT: "3022"
+    FE_PORT: "3023"
   only:
     - main
+
+deploy-staging:
+  extends: .deploy
+  environment:
+    name: staging
+    url: https://bemedion-staging.buana.ai
+  variables:
+    DEPLOY_DIR: /opt/data/bemedion-staging.buana.ai
+    RELIC_PATH: $VAULT_PATH_STAGING
+    STACK: bemedion-staging
+    BE_PORT: "3024"
+    FE_PORT: "3025"
+  only:
+    - staging

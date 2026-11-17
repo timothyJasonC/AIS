@@ -3,13 +3,15 @@
 # deploy/.env (CI variable ENV_FILE, not committed) holds DB_*, JWT_*,
 # SEED_ADMIN_*, DEFAULT_ID_* and PUBLIC_URL. Ports bind to 127.0.0.1 only;
 # host nginx sends /api/ to be and everything else to fe.
+# STACK/BE_PORT/FE_PORT (set per job in .gitlab-ci.yml) separate prod vs
+# staging on the same host: containers, images and volume all get the prefix.
 
-name: bemedion
+name: ${STACK:-bemedion}
 
 services:
   db:
     image: postgres:17.0
-    container_name: bemedion-db
+    container_name: ${STACK:-bemedion}-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:?}
@@ -27,8 +29,8 @@ services:
 
   be:
     build: ../be
-    image: bemedion-be:latest
-    container_name: bemedion-be
+    image: ${STACK:-bemedion}-be:latest
+    container_name: ${STACK:-bemedion}-be
     restart: unless-stopped
     env_file: .env
     environment:
@@ -50,8 +52,8 @@ services:
       context: ../fe
       args:
         NEXT_PUBLIC_API_URL: ${PUBLIC_URL:?}
-    image: bemedion-fe:latest
-    container_name: bemedion-fe
+    image: ${STACK:-bemedion}-fe:latest
+    container_name: ${STACK:-bemedion}-fe
     restart: unless-stopped
     ports:
       - "127.0.0.1:${FE_PORT:-3023}:3000"
@@ -60,4 +62,4 @@ services:
 
 volumes:
   pgdata:
-    name: bemedion-pgdata
+    name: ${STACK:-bemedion}-pgdata
