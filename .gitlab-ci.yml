@@ -23,14 +23,14 @@ stages:
     - cd "$DEPLOY_DIR"
     - git fetch "$CI_REPOSITORY_URL" "$CI_COMMIT_REF_NAME"
     - git reset --hard FETCH_HEAD
-    # RELIC_PATH set (hanya job staging): secret dari Relic (Vault KV v2), token = CI var VAULT_TOKEN.
-    # RELIC_PATH boleh URL penuh, /v1/staging/data/median_remake, atau staging/data/median_remake.
-    # Tanpa RELIC_PATH (production): CI var ENV_FILE seperti biasa.
+    # Staging: secret dari Relic (Vault KV v2). CI var VAULT_TOKEN + VAULT_PATH_STAGING
+    # (URL penuh, mis. https://relic.buana.ai/v1/staging/data/median_remake).
+    # Production: CI var ENV_FILE seperti biasa.
     - |
-      if [ -n "$RELIC_PATH" ]; then
-        p="${RELIC_PATH#/}"; p="${p#v1/}"
-        case "$RELIC_PATH" in http*) url="$RELIC_PATH" ;; *) url="https://relic.buana.ai/v1/$p" ;; esac
-        (umask 077; curl -fsS -H "X-Vault-Token: $VAULT_TOKEN" "$url" \
+      if [ "$CI_ENVIRONMENT_NAME" = staging ]; then
+        : "${VAULT_TOKEN:?VAULT_TOKEN kosong - cek variable GitLab (scope staging / protected)}"
+        : "${VAULT_PATH_STAGING:?VAULT_PATH_STAGING kosong - cek variable GitLab (scope staging / protected)}"
+        (umask 077; curl -fsS -H "X-Vault-Token: $VAULT_TOKEN" "$VAULT_PATH_STAGING" \
           | jq -er '.data.data | to_entries[] | "\(.key)=\(.value)"' > deploy/.env)
       else
         install -m 600 "$ENV_FILE" deploy/.env
@@ -59,7 +59,6 @@ deploy-staging:
     url: https://bemedion-staging.buana.ai
   variables:
     DEPLOY_DIR: /opt/data/bemedion-staging.buana.ai
-    RELIC_PATH: $VAULT_PATH_STAGING
     STACK: bemedion-staging
     BE_PORT: "3024"
     FE_PORT: "3025"
