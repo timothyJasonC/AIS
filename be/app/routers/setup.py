@@ -293,6 +293,12 @@ register_setup("/setup/departments", "setup_department", "id_department",
                list_cols=("id_department", "id_department_parent", "nama_department",
                           "department_head", "department_sector", "deskripsi",
                           "status_aktif", "status_otorisasi"))
+# analytic account (remake addition, bukan legacy — lihat analytic_account di
+# schema.sql + bootstrap seed): penanda biaya per baris PO / invoice.
+register_setup("/setup/analytic-accounts", "analytic_account", "id_analytic_account",
+               name_col="nama_analytic_account", kantor_only=True,
+               list_cols=("id_analytic_account", "nama_analytic_account", "deskripsi",
+                          "status_aktif", "status_otorisasi"))
 register_setup("/setup/gl-accounts", "setup_gl_master", "account_no",
                name_col="account_name", kantor_only=True,
                required=("account_no", "account_name", "account_class"),

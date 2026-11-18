@@ -9,7 +9,7 @@ import Link from "next/link";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
-import { Button, StatusBadges, formatCell } from "@/components/ui";
+import { Button, StatusBadges, formatCell, formatIDR } from "@/components/ui";
 
 export interface DetailField {
   key: string;
@@ -131,7 +131,7 @@ export function RecordDetail({
                       f.align === "right" ? "text-right font-mono" : ""
                     }`}
                   >
-                    {formatCell(row[f.key]) || <span className="text-slate-300">—</span>}
+                    {formatCell(row[f.key], f.key) || <span className="text-slate-300">—</span>}
                   </div>
                 </div>
               ))}
@@ -168,7 +168,7 @@ export function RecordDetail({
                       <td className="px-3 py-2 whitespace-nowrap">{formatCell(d.tanggal)}</td>
                       <td className="px-3 py-2"><StatusBadges row={d} /></td>
                       <td className="px-5 py-2 text-right font-medium">
-                        {d.grand_total != null ? new Intl.NumberFormat("id-ID").format(Number(d.grand_total)) : "—"}
+                        {d.grand_total != null ? formatIDR(d.grand_total) : "—"}
                       </td>
                     </tr>
                   ))}

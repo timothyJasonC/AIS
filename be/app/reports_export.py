@@ -90,6 +90,9 @@ def _meta(data: dict, report: str) -> tuple[str, str]:
         sub = f"Per {m['as_of']}"
         if m.get("opening_as_of"):
             sub += f"  ·  Saldo awal per {m['opening_as_of']}"
+    elif report == "analytic":
+        title = "LAPORAN ANALITIK PEMBELIAN"
+        sub = f"{m['from']} s.d. {m['to']}  ·  Commitment dari Purchase Order, Aktual dari Purchase Invoice (terotorisasi)"
     else:
         title = "LAPORAN LABA RUGI"
         sub = f"{m['from']} s.d. {m['to']}"
@@ -235,6 +238,47 @@ def profit_loss_xlsx(data: dict) -> bytes:
     row = _x_total_row(ws, row, "Laba Kotor", s["gross_profit"], p.get("gross"), show_prev)
     row = _x_total_row(ws, row, "Laba Bersih", s["net_profit"], p.get("net"), show_prev)
     _x_finish(ws, show_prev)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _analytic_xlsx(data: dict) -> bytes:
+    """Laporan Analitic Pembelian: Analitik | Commitment | Aktual | Selisih."""
+    title, sub = _meta(data, "analytic")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Analitik"
+    _x_header(ws, title, sub)
+    row = 5
+    for col, h in enumerate(("Analitik", "Commitment", "Aktual", "Selisih"), start=1):
+        c = ws.cell(row=row, column=col, value=h)
+        c.font = _X_HEAD
+        if col > 1:
+            c.alignment = Alignment(horizontal="right")
+    row += 1
+    for r in data["rows"]:
+        code = r["id_analytic_account"]
+        ws.cell(row=row, column=1,
+                value=f"{r['nama_analytic_account']} ({code})" if code
+                else r["nama_analytic_account"])
+        for key, col in (("commitment", 2), ("actual", 3), ("variance", 4)):
+            b = ws.cell(row=row, column=col, value=_money_num(r[key]))
+            b.number_format = MONEY_FMT
+        row += 1
+    t = data["totals"]
+    c = ws.cell(row=row, column=1, value="TOTAL")
+    c.font = _X_TOTAL
+    c.border = _X_THIN_TOP
+    for key, col in (("commitment", 2), ("actual", 3), ("variance", 4)):
+        b = ws.cell(row=row, column=col, value=_money_num(t[key]))
+        b.number_format = MONEY_FMT
+        b.font = _X_TOTAL
+        b.border = _X_THIN_TOP
+    ws.column_dimensions["A"].width = 46
+    for col in "BCD":
+        ws.column_dimensions[col].width = 18
+    ws.sheet_view.showGridLines = False
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -428,15 +472,70 @@ def _pdf_bytes(title: str, story: list) -> bytes:
     return buf.getvalue()
 
 
+# ---------- PDF: Laporan Analitic Pembelian (sesi 2026-11-18) ---------------
+
+def _analytic_label(r: dict) -> str:
+    code = r["id_analytic_account"]
+    if not code:
+        return _esc(r["nama_analytic_account"])
+    return (f"{_esc(r['nama_analytic_account'])}  "
+            f"<font face='Courier' size=7 color='#94A3B8'>{_esc(code)}</font>")
+
+
+def _analytic_pdf(data: dict) -> bytes:
+    """One 4-column table (Analitik | Commitment | Aktual | Selisih) + bold
+    TOTAL row — simpler than the COA sheets: flat rows, no hierarchy."""
+    title, sub = _meta(data, "analytic")
+    period, scope = sub.split("\n", 1)
+    col_w = [A4[0] - 36 * mm - 96 * mm, 32 * mm, 32 * mm, 32 * mm]
+    body = [[Paragraph("Analitik", _P_TH), Paragraph("Commitment", _P_TH_R),
+             Paragraph("Aktual", _P_TH_R), Paragraph("Selisih", _P_TH_R)]]
+    for r in data["rows"]:
+        body.append([Paragraph(_analytic_label(r), _P_CELL),
+                     _fmt_money(r["commitment"]), _fmt_money(r["actual"]),
+                     _fmt_money(r["variance"])])
+    t = data["totals"]
+    body.append([Paragraph("TOTAL", _P_CELL_B), _fmt_money(t["commitment"]),
+                 _fmt_money(t["actual"]), _fmt_money(t["variance"])])
+    last = len(body) - 1
+    tbl = Table(body, colWidths=col_w, repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.5, _C_FAINT),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+        ("LINEBEFORE", (0, last), (-1, last), 0.7, _C_MUTED),
+        ("FONTNAME", (1, last), (-1, last), "Helvetica-Bold"),
+        ("TEXTCOLOR", (0, last), (-1, last), _C_DARK),
+    ]))
+    rule = Table([[""]], colWidths=[A4[0] - 36 * mm], rowHeights=[1.2])
+    rule.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), _C_RULE)]))
+    story = [
+        Paragraph("BeMediOn", _P_BRAND),
+        Paragraph(COMPANY, _P_TITLE),
+        Spacer(1, 4),
+        Paragraph(_esc(title), _P_REPORT),
+        Paragraph(_esc(period), _P_SUB),
+        Paragraph(_esc(scope), _P_META),
+        rule, Spacer(1, 2), tbl,
+    ]
+    return _pdf_bytes("Laporan Analitik Pembelian", story)
+
+
 def render_report(report: str, data: dict, kind: str) -> bytes:
     """(report, kind) -> file bytes; kind is 'pdf' or 'xlsx', report is
-    'balance_sheet' or 'profit_loss'. Reads the dict from build_* only."""
+    'balance_sheet', 'profit_loss' or 'analytic'. Reads the dict from build_* only."""
     if kind not in ("pdf", "xlsx"):
         raise ValueError(f"unknown export format: {kind!r}")
-    if report not in ("balance_sheet", "profit_loss"):
+    if report not in ("balance_sheet", "profit_loss", "analytic"):
         raise ValueError(f"unknown report: {report!r}")
     if kind == "xlsx":
+        if report == "analytic":
+            return _analytic_xlsx(data)
         return balance_sheet_xlsx(data) if report == "balance_sheet" else profit_loss_xlsx(data)
+    if report == "analytic":
+        return _analytic_pdf(data)
     show_prev = _show_prev(data, report)
     title = "Neraca" if report == "balance_sheet" else "Laporan Laba Rugi"
     name_w = A4[0] - 36 * mm - 33 * mm - (31 * mm if show_prev else 0)

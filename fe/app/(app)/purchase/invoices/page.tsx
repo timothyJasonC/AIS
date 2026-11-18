@@ -88,6 +88,11 @@ const detailColumns: ColumnDef[] = [
   { key: "warehouse", label: "Warehouse" },
   { key: "total_price", label: "Total Harga", className: "text-right" },
   { key: "total_vat", label: "PPN", className: "text-right" },
+  {
+    key: "nama_analytic_account",
+    label: "Analytic",
+    render: (d: any) => d.nama_analytic_account || d.id_analytic_account || "",
+  },
 ];
 
 const detailFields: FieldDef[] = [
@@ -151,12 +156,24 @@ const detailFields: FieldDef[] = [
     optionsFrom: { path: "/setup/taxes", value: "tax_code", label: "tax_name" },
   },
   { key: "Information", label: "Keterangan", half: true },
+  {
+    key: "IDAnalyticAccount",
+    label: "Analytic Account",
+    type: "select",
+    half: true,
+    optionsFrom: {
+      path: "/setup/analytic-accounts",
+      value: "id_analytic_account",
+      label: "nama_analytic_account",
+    },
+  },
 ];
 
 export default function PurchaseInvoicesPage() {
   return (
     <DocPage
       otherFees
+      feeAnalytic={{ path: "/setup/analytic-accounts", valueKey: "id_analytic_account", labelKey: "nama_analytic_account" }}
       title="Purchase Invoice"
       apiPath="/purchase/invoices"
       idParam="IDTransactionInvoice"
@@ -177,6 +194,9 @@ export default function PurchaseInvoicesPage() {
           Unit: ["po_unit"],
           // flag per-baris: RI gak nyimpen vat -> ambil dari baris PO (po_vat)
           Taxable: ["vat", "po_vat"],
+          // tag analytic ikut "dibawa" dari baris PO (po_id_analytic_account
+          // hasil PRICE_JOIN_COLS di doc_crud) kalau baris RI-nya kosong
+          IDAnalyticAccount: ["po_id_analytic_account"],
         },
       }}
       headerColumns={headerColumns}

@@ -146,6 +146,7 @@ export function DocPage({
   canAuthorize = true,
   chainSource,
   otherFees = false,
+  feeAnalytic,
   detailExtra,
   detailPickFill,
 }: {
@@ -163,6 +164,10 @@ export function DocPage({
   // SO/PO/invoice pages. The legacy ASP.NET grid had this; the remake FE
   // expose-nya baru sesi 2026-11-13 (BE-nya sudah ada sejak awal).
   otherFees?: boolean;
+  // adds an Analytic-account picker to the other-fees form + a name column to
+  // the fee grid (sesi 2026-11-18). Only meaningful when the fee table has an
+  // id_analytic_account column (PO + invoice); body key IDAnalyticAccount.
+  feeAnalytic?: { path: string; valueKey: string; labelKey: string };
   // opt-in info panel rendered at the bottom of the Detail card on the record
   // view, fed the live detail-row form values + header form values (sesi 18:
   // Item Order shows the picked department's month budget — legacy
@@ -202,7 +207,8 @@ export function DocPage({
   // other-fees (biaya lain: kirim/instansi/dsb. — akun GL + nominal), only for
   // pages whose DocSpec has other_fees_table (opt-in via the otherFees prop)
   const [fees, setFees] = useState<any[]>([]);
-  const [feeValues, setFeeValues] = useState<{ GlAccount: string; Price: string }>({ GlAccount: "", Price: "" });
+  const [feeValues, setFeeValues] = useState<{ GlAccount: string; Price: string; IDAnalyticAccount?: string }>({ GlAccount: "", Price: "" });
+  const emptyFeeVals = () => ({ GlAccount: "", Price: "", ...(feeAnalytic ? { IDAnalyticAccount: "" } : {}) });
 
   // module ACL (lib/access mirrors core/access.py) — cosmetic gate; the BE
   // middleware answers 403 for anything beyond the user's level anyway.
@@ -275,7 +281,7 @@ export function DocPage({
     }
     if (otherFees) await reloadFees(docId(row));
     else setFees([]);
-    setFeeValues({ GlAccount: "", Price: "" });
+    setFeeValues(emptyFeeVals());
   };
 
   const reloadFees = async (id?: any) => {
@@ -598,9 +604,15 @@ export function DocPage({
       // BE auto-fills GlAccountName from the picked account
       await api(`${apiPath}/${docId(selected)}/other-fees`, {
         method: "POST",
-        body: { GlAccount: feeValues.GlAccount, Price: parseFloat(feeValues.Price) },
+        body: {
+          GlAccount: feeValues.GlAccount,
+          Price: parseFloat(feeValues.Price),
+          ...(feeAnalytic && (feeValues.IDAnalyticAccount ?? "") !== ""
+            ? { IDAnalyticAccount: feeValues.IDAnalyticAccount }
+            : {}),
+        },
       });
-      setFeeValues({ GlAccount: "", Price: "" });
+      setFeeValues(emptyFeeVals());
       setNotice("Biaya lain ditambahkan.");
       await reloadFees();
       await reloadAutoHeader();
@@ -755,7 +767,7 @@ export function DocPage({
                     <tr key={d.id_item ?? i} className={`border-b border-slate-100 ${editItem !== null && String(d.id_item ?? "") === editItem ? "bg-amber-50" : ""}`}>
                       {detailColumns.map((c) => (
                         <td key={c.key} className="px-3 py-2">
-                          {c.render ? c.render(d) : formatCell(d[c.key])}
+                          {c.render ? c.render(d) : formatCell(d[c.key], c.key)}
                         </td>
                       ))}
                       {effWrite && detailFields.length > 0 && (
@@ -827,18 +839,22 @@ export function DocPage({
                   <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
                     <th className="px-3 py-2 font-medium">Akun GL</th>
                     <th className="px-3 py-2 font-medium">Nama Akun</th>
+                    {feeAnalytic && <th className="px-3 py-2 font-medium">Analytic</th>}
                     <th className="px-3 py-2 font-medium text-right">Nominal</th>
                   </tr>
                 </thead>
                 <tbody>
                   {fees.length === 0 && (
-                    <tr><td colSpan={3} className="px-3 py-5 text-center text-slate-400">Tidak ada biaya lain.</td></tr>
+                    <tr><td colSpan={feeAnalytic ? 4 : 3} className="px-3 py-5 text-center text-slate-400">Tidak ada biaya lain.</td></tr>
                   )}
                   {fees.map((f, i) => (
                     <tr key={i} className="border-b border-slate-100">
                       <td className="px-3 py-2 font-mono">{formatCell(f.gl_account)}</td>
                       <td className="px-3 py-2">{formatCell(f.gl_account_name)}</td>
-                      <td className="px-3 py-2 text-right font-medium">{formatCell(f.price)}</td>
+                      {feeAnalytic && (
+                        <td className="px-3 py-2">{formatCell(f.nama_analytic_account || f.id_analytic_account)}</td>
+                      )}
+                      <td className="px-3 py-2 text-right font-medium">{formatCell(f.price, "price")}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -865,6 +881,19 @@ export function DocPage({
                     className="w-44 text-right"
                   />
                 </Field>
+                {feeAnalytic && (
+                  <Field label="Analytic Account">
+                    <SearchSelect
+                      fetchPath={feeAnalytic.path}
+                      valueKey={feeAnalytic.valueKey}
+                      labelKey={feeAnalytic.labelKey}
+                      placeholder="— analytic (opsional) —"
+                      value={feeValues.IDAnalyticAccount ?? ""}
+                      onChange={(v) => setFeeValues((p) => ({ ...p, IDAnalyticAccount: v }))}
+                      className="min-w-56"
+                    />
+                  </Field>
+                )}
                 <Button onClick={addFee} disabled={busy}>
                   <Plus size={15} className="inline -mt-0.5 mr-1" /> Tambah Biaya
                 </Button>
@@ -950,7 +979,7 @@ export function DocPage({
               >
                 {headerColumns.map((c) => (
                   <td key={c.key} className="px-3 py-2">
-                    {c.render ? c.render(row) : formatCell(row[c.key])}
+                    {c.render ? c.render(row) : formatCell(row[c.key], c.key)}
                   </td>
                 ))}
                 <td className="px-3 py-2">

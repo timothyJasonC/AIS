@@ -101,6 +101,36 @@ async def seed() -> None:
             )
             """
         )
+        # analytic tagging (remake addition, bukan legacy): the fresh-volume DDL
+        # lives in db/pg/schema.sql; these statements are what an already-
+        # initialised DB (volume lama) runs to catch up — idempotent.
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS analytic_account (
+                id_kantor VARCHAR(8) NOT NULL,
+                id_analytic_account VARCHAR(5) NOT NULL,
+                nama_analytic_account VARCHAR(150),
+                deskripsi VARCHAR(300),
+                status_aktif INTEGER,
+                status_otorisasi INTEGER,
+                otorisasi_date TIMESTAMP,
+                otorisasi_user VARCHAR(50),
+                status_data INTEGER,
+                create_date TIMESTAMP,
+                create_user VARCHAR(50),
+                update_date TIMESTAMP,
+                update_user VARCHAR(50),
+                delete_date TIMESTAMP,
+                delete_user VARCHAR(50),
+                PRIMARY KEY (id_kantor, id_analytic_account)
+            )
+            """
+        )
+        for t in ("purchase_order_item_details", "purchase_order_other_fees",
+                  "transaction_invoice_item_details", "transaction_invoice_other_fees"):
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS id_analytic_account VARCHAR(5)'
+            )
         await session.commit()
 
         if await session.scalar(select(func.count()).select_from(RemakeUsers)) == 0:

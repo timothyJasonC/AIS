@@ -302,6 +302,9 @@ async def _decorate_details(session, rows: list[dict], kantor: str) -> list[dict
     units = await _map(session, "setup_item_unit", "kode", "keterangan", kantor) if "unit" in keys else {}
     depts = await _map(session, "setup_department", "id_department", "nama_department", kantor) \
         if "id_department" in keys else {}
+    analytics = await _map(session, "analytic_account", "id_analytic_account",
+                           "nama_analytic_account", kantor) \
+        if "id_analytic_account" in keys else {}
     for row in rows:
         if "id_item" in row:
             row.setdefault("nama_item", items.get(str(row.get("id_item") or "")))
@@ -309,6 +312,8 @@ async def _decorate_details(session, rows: list[dict], kantor: str) -> list[dict
             row["nama_unit"] = units.get(str(row.get("unit") or "").strip())
         if "id_department" in row:
             row["nama_department"] = depts.get(str(row.get("id_department") or ""))
+        if "id_analytic_account" in row:
+            row["nama_analytic_account"] = analytics.get(str(row.get("id_analytic_account") or ""))
     return rows
 
 
@@ -682,7 +687,10 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             if "id_cabang" in tbl.c:
                 conds.append(tbl.c.id_cabang == cabang)
             res = await session.execute(select(tbl).where(*conds))
-            return {"rows": [row_to_json(dict(r._mapping)) for r in res]}
+            rows = [row_to_json(dict(r._mapping)) for r in res]
+            # decoration same as item details (nama_analytic_account etc.) so the
+            # FE fee grid can show names, not bare codes
+            return {"rows": await _decorate_details(session, rows, kantor)}
 
         @router.post(f"{path}/{{row_id}}/other-fees")
         async def fees_add(
@@ -1005,8 +1013,10 @@ async def _header_row_or_fail(session, spec: DocSpec, row_id: str, kantor: str, 
 # Columns copied off the source document's line by _attach_source_prices. unit
 # is included because a delivery/receipt line's own unit is often blank while
 # the ordered line carries it.
+# id_analytic_account rides along so a document built from a RI/DO line can
+# carry the ordered line's analytic tag (FE lineAlias po_id_analytic_account).
 PRICE_JOIN_COLS = ("price", "unit", "vat", "tax_code", "tax_rate", "total_price",
-                   "discount_percent", "discount_decimal")
+                   "discount_percent", "discount_decimal", "id_analytic_account")
 
 
 async def _attach_source_prices(session, spec: DocSpec, row_id: str,

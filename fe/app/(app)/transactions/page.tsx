@@ -128,9 +128,9 @@ export default function TransactionsPage() {
                 {COLUMNS.map((c) => (
                   <td key={c.key} className={`px-3 py-2 ${c.className ?? ""}`}>
                     {c.key === "nominal_transaksi" ? (
-                      <span className={Number(row[c.key]) < 0 ? "text-red-600" : ""}>{formatCell(row[c.key])}</span>
+                      <span className={Number(row[c.key]) < 0 ? "text-red-600" : ""}>{formatCell(row[c.key], c.key)}</span>
                     ) : (
-                      formatCell(row[c.key])
+                      formatCell(row[c.key], c.key)
                     )}
                   </td>
                 ))}

@@ -9,7 +9,7 @@ import {
   Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
   NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark, Wrench, Layers,
   ListChecks, CalendarClock, Tags, MapPin, IdCard, UserRoundCog, PackageSearch,
-  PiggyBank, Wallet, FolderTree, CalendarOff, ListTree, Gauge,
+  PiggyBank, Wallet, FolderTree, CalendarOff, ListTree, Gauge, Briefcase, PieChart,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
 import { clearAccess, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
@@ -75,6 +75,7 @@ const NAV: NavSection[] = [
       { label: "Laporan Neraca", href: "/reports/balance-sheet", icon: Scale, mod: "reports" },
       { label: "Laba Rugi", href: "/reports/profit-loss", icon: TrendingUp, mod: "reports" },
       { label: "Neraca Saldo", href: "/reports/trial-balance", icon: ListChecks, mod: "reports" },
+      { label: "Analitik Pembelian", href: "/reports/analytic", icon: PieChart, mod: "reports" },
     ],
   },
   {
@@ -83,6 +84,7 @@ const NAV: NavSection[] = [
       { label: "Branch / Kantor", href: "/setup/branches", icon: Building2, mod: "setup" },
       { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse, mod: "setup" },
       { label: "Department", href: "/setup/departments", icon: Network, mod: "setup" },
+      { label: "Analytic Account", href: "/setup/analytic", icon: Briefcase, mod: "setup" },
       { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen, mod: "setup" },
       { label: "Bank Account", href: "/setup/bank-accounts", icon: Landmark, mod: "masters" },
       { label: "Asset Type", href: "/setup/asset-types", icon: Wrench, mod: "setup" },

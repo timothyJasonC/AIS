@@ -72,6 +72,11 @@ const detailColumns: ColumnDef[] = [
   { key: "discount_percent", label: "Diskon %", className: "text-right" },
   { key: "total_price", label: "Total Harga", className: "text-right" },
   { key: "total_vat", label: "PPN", className: "text-right" },
+  {
+    key: "nama_analytic_account",
+    label: "Analytic",
+    render: (d: any) => d.nama_analytic_account || d.id_analytic_account || "",
+  },
 ];
 
 const detailFields: FieldDef[] = [
@@ -117,12 +122,24 @@ const detailFields: FieldDef[] = [
     optionsFrom: { path: "/setup/taxes", value: "tax_code", label: "tax_name" },
   },
   { key: "Information", label: "Keterangan", half: true },
+  {
+    key: "IDAnalyticAccount",
+    label: "Analytic Account",
+    type: "select",
+    half: true,
+    optionsFrom: {
+      path: "/setup/analytic-accounts",
+      value: "id_analytic_account",
+      label: "nama_analytic_account",
+    },
+  },
 ];
 
 export default function PurchaseOrdersPage() {
   return (
     <DocPage
       otherFees
+      feeAnalytic={{ path: "/setup/analytic-accounts", valueKey: "id_analytic_account", labelKey: "nama_analytic_account" }}
       title="Purchase Order"
       apiPath="/purchase/orders"
       idParam="IDPurchaseOrder"

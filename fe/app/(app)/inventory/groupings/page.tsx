@@ -429,7 +429,7 @@ export default function ItemGroupingsPage() {
                   <tr key={row.id_item_grouping} className="border-b border-slate-100 hover:bg-slate-50">
                     <td className="px-3 py-2 font-mono">{row.id_item_grouping}</td>
                     <td className="px-3 py-2">{formatCell(row.nama_unit ?? row.unit)}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatCell(row.selling_price)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatCell(row.selling_price, "selling_price")}</td>
                     <td className="px-3 py-2">{formatCell(row.deskripsi)}</td>
                     <td className="px-3 py-2">
                       <StatusBadges row={row} />

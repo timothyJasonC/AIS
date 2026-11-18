@@ -602,8 +602,28 @@ export function Dialog({
   );
 }
 
-export function formatCell(value: any): string {
-  if (value === null || value === undefined) return "";
+// IDR currency display, e.g. -1234567.5 -> "-Rp 1.234.567,5".
+export function formatIDR(value: any): string {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  const abs = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Math.abs(n));
+  return `${n < 0 ? "-" : ""}Rp ${abs}`;
+}
+
+// Kolom bernilai uang berdasarkan nama kolomnya (snake_case dari SP display).
+// Sengaja tidak memasukkan "discount_percent"/"vat" (%) dan "balance_qty" (qty).
+const MONEY_KEY =
+  /(?:^|_)(?:price|amount|nominal|nilai|saldo|biaya|ongkir|ongkos|harga|tarif|cost|debit|credit|paid|payment|outstanding|budget|grand_total|subtotal|sub_total|total_vat|vat_total|ppn)(?:_|$)|(?:^|_)(?:balance|value)$/;
+
+function isMoneyKey(key?: string): boolean {
+  return !!key && MONEY_KEY.test(key.toLowerCase());
+}
+
+export function formatCell(value: any, key?: string): string {
+  if (value === null || value === undefined || value === "") return "";
+  if (isMoneyKey(key) && (typeof value === "number" || (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)))) {
+    return formatIDR(value);
+  }
   if (typeof value === "number") {
     if (!Number.isInteger(value)) return value.toLocaleString("id-ID", { maximumFractionDigits: 2 });
     return value.toLocaleString("id-ID");

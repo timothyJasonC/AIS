@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import reports_export
@@ -725,6 +725,146 @@ async def profit_loss_export(
     data = await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), lo, hi, compare)
     content = reports_export.render_report("profit_loss", data, kind)
     fname = f"laba_rugi_{data['meta']['from']}_{data['meta']['to']}.{ext}"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+# ---------- Laporan Analitic Pembelian (sesi 2026-11-18) ----------
+# Bukukan biaya procurement per analytic_account (tabel baru remake — bukan
+# legacy). Dua sisi, tanpa jurnal analytic tambahan: pola angkanya sengaja
+# mengikuti cara neraca/laba-rugi membaca dokumen, supaya un-authorize otomatis
+# "void" tanpa sinkronisasi apa pun:
+#   COMMITMENT : baris purchase_order (item + other fees) terotorisasi,
+#                tanggal PO dalam rentang — berapa yang SUDAH DIJANJIKAN.
+#   AKTUAL     : baris transaction_invoice transaction_type=2 (item + other
+#                fees) terotorisasi, tanggal invoice dalam rentang — berapa
+#                yang SUDAH DIKIRIM vendor. Baris tanpa tag analytic masuk
+#                bucket "(belum di-tag)" supaya totals tetap bisa dicek silang
+#                ke grand total dokumen.
+# Catatan v1: purchase_return belum mengurangi aktual (tabelnya beda, dan
+# return jarang menganut analytic tag); selisih negatif per akun tetap terbaca
+# kalau nanti return ikut diport.
+
+
+async def _analytic_side(session, kantor: str, cabang: str, lo: dt.date, hi: dt.date,
+                         header: str, date_col: str, id_col: str,
+                         detail_tables: tuple[tuple[str, str], ...],
+                         extra_where: tuple = ()) -> dict[str, float]:
+    """Sum one money column per analytic account for one document side."""
+    tbl = await get_table(header)
+    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+             tbl.c[date_col] >= lo, tbl.c[date_col] <= hi,
+             tbl.c.status_otorisasi == 1, tbl.c.status_data == 1, *extra_where]
+    out: dict[str, float] = {}
+    for det, money_col in detail_tables:
+        d = await get_table(det)
+        # NB: transaction_invoice_item_details has NO transaction_type column —
+        # the PI filter lives entirely on the header (extra_where below).
+        # and_() is MANDATORY here: Table.join(t, c1, c2, ...) silently keeps
+        # only the first on-clause when it's a constant-vs-column comparison
+        # (verified on the exact SA in use) — without it detail rows fan out
+        # across every matching header and every sum doubles.
+        djoin = and_(d.c.id_kantor == tbl.c.id_kantor,
+                     d.c.id_cabang == tbl.c.id_cabang,
+                     d.c[id_col] == tbl.c[id_col])
+        res = await session.execute(
+            select(d.c.id_analytic_account,
+                   func.coalesce(func.sum(d.c[money_col]), 0))
+            .select_from(d.join(tbl, djoin))
+            .where(*conds)
+            .group_by(d.c.id_analytic_account)
+        )
+        # NULL (untagged) folds into the "" bucket — grouping on the raw column
+        # (a coalesce in GROUP BY would need to match select's bind literally)
+        for code, amount in res:
+            key = str(code or "")
+            out[key] = out.get(key, 0.0) + float(amount or 0)
+    return out
+
+
+async def build_analytic_report(session, kantor: str, cabang: str,
+                                lo: dt.date, hi: dt.date) -> dict:
+    commitment = await _analytic_side(
+        session, kantor, cabang, lo, hi,
+        "purchase_order", "purchase_order_date", "id_purchase_order",
+        (("purchase_order_item_details", "total_price"),
+         ("purchase_order_other_fees", "price")))
+    actual = await _analytic_side(
+        session, kantor, cabang, lo, hi,
+        "transaction_invoice", "transaction_invoice_date", "id_transaction_invoice",
+        (("transaction_invoice_item_details", "total_price"),
+         ("transaction_invoice_other_fees", "price")),
+        extra_where=((await get_table("transaction_invoice")).c.transaction_type == 2,))
+
+    names: dict[str, str] = {}
+    aa = await get_table("analytic_account")
+    for r in await session.execute(
+        select(aa.c.id_analytic_account, aa.c.nama_analytic_account)
+        .where(aa.c.id_kantor == kantor)
+    ):
+        names[str(r.id_analytic_account)] = str(r.nama_analytic_account or "")
+
+    codes = sorted(set(commitment) | set(actual), key=lambda c: (c == "", c))
+    rows = []
+    for code in codes:
+        com, act = round(commitment.get(code, 0.0), 2), round(actual.get(code, 0.0), 2)
+        rows.append({
+            "id_analytic_account": code,
+            "nama_analytic_account": names.get(code) or ("(belum di-tag)" if not code else code),
+            "commitment": com, "actual": act, "variance": round(act - com, 2),
+        })
+    totals = {
+        "commitment": round(sum(r["commitment"] for r in rows), 2),
+        "actual": round(sum(r["actual"] for r in rows), 2),
+        "variance": round(sum(r["variance"] for r in rows), 2),
+    }
+    return {
+        "meta": {"id_kantor": kantor, "id_cabang": cabang,
+                 "from": lo.isoformat(), "to": hi.isoformat()},
+        "rows": rows,
+        "totals": totals,
+    }
+
+
+def _analytic_window(date_from: str, date_to: str) -> tuple[dt.date, dt.date]:
+    today = dt.date.today()
+    try:
+        lo = dt.date.fromisoformat(date_from) if date_from else today.replace(month=1, day=1)
+        hi = dt.date.fromisoformat(date_to) if date_to else today
+    except ValueError:
+        raise HTTPException(status_code=422, detail="invalid from/to (use yyyy-mm-dd)")
+    if lo > hi:
+        raise HTTPException(status_code=422, detail="'from' must be <= 'to'")
+    return lo, hi
+
+
+@router.get("/reports/analytic")
+async def analytic_report(
+    date_from: str = Query("", alias="from", description="yyyy-mm-dd (default: 1 Jan tahun berjalan)"),
+    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default: today)"),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    lo, hi = _analytic_window(date_from, date_to)
+    return await build_analytic_report(session, user.get("id_kantor"), user.get("id_cabang"), lo, hi)
+
+
+@router.get("/reports/analytic/export")
+async def analytic_export(
+    date_from: str = Query("", alias="from", description="yyyy-mm-dd (default: 1 Jan tahun berjalan)"),
+    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default: today)"),
+    format: str = Query(..., description="pdf | xlsx (alias: excel)"),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    lo, hi = _analytic_window(date_from, date_to)
+    ext, media_type, kind = _resolve_format(format)
+    data = await build_analytic_report(session, user.get("id_kantor"), user.get("id_cabang"), lo, hi)
+    content = reports_export.render_report("analytic", data, kind)
+    fname = f"analitik_{data['meta']['from']}_{data['meta']['to']}.{ext}"
     return Response(
         content=content,
         media_type=media_type,

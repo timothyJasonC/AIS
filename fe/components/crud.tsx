@@ -514,12 +514,12 @@ export function EntityCrudPage({
                         href={recordHref(detailBase, rowId, detailNameKey ? row[detailNameKey] : undefined)}
                         className="text-brand-700 hover:underline font-medium"
                       >
-                        {formatCell(row[c.key])}
+                        {formatCell(row[c.key], c.key)}
                       </Link>
                     ) : c.render ? (
                       c.render(row)
                     ) : (
-                      formatCell(row[c.key])
+                      formatCell(row[c.key], c.key)
                     )}
                   </td>
                 ))}

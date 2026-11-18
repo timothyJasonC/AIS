@@ -1,17 +1,74 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-14 (sesi 19: **fix GL account edit & import/export** — edit No.
-> Akun dulu "data not found" / malah ubah baris lain, import file export selalu ditolak
-> karena kolom sistemnya sendiri;
-> lihat blok sesi 19. Sebelumnya sesi 18: konsumen Budget Department — gerbang Tutup Buku +
-> panel budget Item Order; laporan realisasi = nunggu perintah user).
+> Status terakhir: 2026-11-18 (sesi 22: **Analytic Account procurement** — master
+> analytic_account + tag per baris PO/Purchase Invoice + other fees, laporan
+> Commitment vs Aktual + export PDF/xlsx; lihat blok sesi 22. Sebelumnya sesi 20:
+> mutasi stok core/stock.py + halaman Stok Sekarang; sesi 19: fix GL account edit
+> & import/export).
 > Sebelumnya sesi 17: chain-copy baris invoice dari SO/DO & PO/RI bener — baris DO/RI
 > bawa harga dr SO/PO + master item, gagal copy tampil di notice. Sesi 16: batch parity
 > "Sisa kerja #5" — budget dept, OB dept, day-off, tipe transaksi, item grouping,
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-16 sesi 20
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-18 sesi 22
+
+**ANALYTIC ACCOUNT PROCUREMENT (permintaan user: "pingin nambahin analytic
+account di sistem procure", pilih desain Opsi B + report aktual&commitment,
+"gas exec di branch staging").**
+Fitur BARU remake (bukan legacy). Kolom `id_department`/`id_project` legacy di
+baris procurement SENGAJA gak dipakai/diubah — dimensi analytic baru:
+
+- Skema: tabel master `analytic_account` (kantor-scoped persis setup_department;
+  ada di `db/pg/schema.sql` DAN di-bootstrap idempoten di `core/seed.py` —
+  DB volume lama otomatis ALTER saat BE start, terverifikasi: psql manual gw
+  malah "already exists" karena bootstrap keburu jalan). Kolom
+  `id_analytic_account varchar(5)` di 4 tabel baris: purchase_order_item_details,
+  purchase_order_other_fees, transaction_invoice_item_details,
+  transaction_invoice_other_fees (tabel invoice shared sales+purchase → sales
+  bisa ikut nanti, sekali ALTER). ALTER manual DB dev udah jalan.
+- BE: `register_setup("/setup/analytic-accounts", ...)` (crud+authorize ala
+  departments; AllAktif nolak row belum terotorisasi — master hrs di-Otorisasi
+  dulu biar muncul di picker). `_decorate_details` +nama_analytic_account
+  (juga utk baris other-fees — fees_list kini dekorasi). PRICE_JOIN_COLS
+  +id_analytic_account → baris RI kebawa `po_id_analytic_account`.
+  POST/PUT detail & other-fees generik map_payload: key `IDAnalyticAccount`
+  aman via heuristik camel (tanpa exception params/keymap).
+- Laporan TANPA jurnal analytic: baca baris dokumen terotorisasi (status_otorisasi
+  =1 & status_data=1, tanggal dlm rentang) → un-authorize otomatis void.
+  `GET /reports/analytic?from=&to=` (default 1 Jan–today) + `/export?format=pdf|xlsx`
+  (renderer baru di reports_export: `_analytic_xlsx`/`_analytic_pdf`).
+  COMMITMENT = PO (item total_price + fee price), AKTUAL = PI transaction_type=2
+  (item + fee); untagged → bucket "(belum di-tag)"; bersih PPN; **purchase_return
+  belum mengurangi aktual (v1)**. RBAC: master=modul setup, laporan=reports
+  (FIRST_SEGMENT udah cover, gak ada perubahan access.py).
+- FE: halaman `/setup/analytic` (EntityCrudPage), sidebar Setup+Laporan,
+  kolom/picker analytic di detail & other-fees layar PO dan Purchase Invoice
+  (prop DocPage baru `feeAnalytic{path,valueKey,labelKey}` — form & grid fee),
+  lineAlias invoice `IDAnalyticAccount:["po_id_analytic_account"]` (invoice dr
+  RI/PO otomatis bawa tag PO), halaman `/reports/analytic` (tabel 4 kolom +
+  TOTAL + PDF/Excel via ReportSheet). tsc bersih; fe image ke-rebuild; 200 semua.
+
+BUG SAAT UJI (fixed, PENTING): `Table.join(t, c1, c2, c3)` multi-arg di
+SQLAlchemy 2.0.36 **diam-diam cuma pakai on-clause pertama** kalau clause
+pertama perbandingan kolom-vs-konstanta → baris fee ke-fan-out ke semua header
+yang cocok, semua SUM dobel 2x. Repro minimal live, fix: `and_(...)` (komentar
+di reports.py). Juga: `await get_table(x).c` = precedence salah (harus
+`(await get_table(x)).c`), dan GROUP BY coalesce(col, '') bikin GroupingError
+(group by raw column, folding NULL di python).
+
+curl E2E (DB dev, semua dokumen uji DIHAPUS + jurnal PINV-nya, analytic master
+dikosongkan): 3 master (2 otorisasi, 1 tidak → filter AllAktif bener), PO + 2
+baris + fee (dekorasi nama ok, authorize), PI + baris + fee authorize (jurnal
+PINV nyalah), report angka exak (commitment 50k / aktual 50k / bucket untagged
+bener), export xlsx+pdf valid, baris RI kebawa po_id_analytic_account.
+Klik-uji browser user BELUM (form PO/PI + halaman Setup>Analytic + report).
+
+BELUM / sengaja di luar scope v1: tag analytic di quotation & layar sales
+(tabel invoice-nya udah siap), purchase_return ngurangin aktual, split % 1 baris
+ke beberapa akun (Opsi C, ditunda user), report department/project legacy.
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-16 sesi 20
 
 **MUTASI STOK (permintaan user: "ada request buat bikinin mutasi stock fitur
 yg blm di inventory, coba kerjain").**
@@ -1024,3 +1081,15 @@ lamanya. Seed sekarang dua lapis, semuanya lewat service layer yang sama dgn API
   Transaksi (setup_transaksi, acc_debit/acc_credit per kode) tồn-crud doang —
   belum dikonsumsi posting. User nanya perlu custom/di-setup? — diskusi, BELUM
   diputuskan/dikerjakan.
+
+- [x] **2026-11-18: analytic account procurement (sesi 22)** — lihat blok TITIK
+  RESUME sesi 22 di atas buat detail lengkap. Inti: master `analytic_account`
+  baru (schema.sql + bootstrap seed idempoten), kolom `id_analytic_account` di 4
+  tabel baris PO/PI, picker per baris + other-fees (prop DocPage `feeAnalytic`),
+  carry-through PO→RI→PI via PRICE_JOIN_COLS+lineAlias, laporan
+  `/reports/analytic` Commitment vs Aktual tanpa jurnal baru (un-authorize =
+  void) + export pdf/xlsx (`_analytic_xlsx`/`_analytic_pdf`). Temuan SQLAlchemy
+  penting: join multi-onclause nelen semua kecuali clause pertama kalau clause
+  pertama kolom-vs-konstanta (SUM dobel) → wajib `and_()`. Curl E2E exak pass,
+  data uji dibersihin; tsc bersih, fe rebuilt, halaman 200; klik-uji browser
+  user belum.
