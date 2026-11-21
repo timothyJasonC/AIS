@@ -265,10 +265,12 @@ async def _detail_wh(session, spec: DocSpec, rows: list[dict], whs: dict) -> Non
 
 # ---------- header helpers ----------
 
-def _base_conds(spec: DocSpec, tbl, kantor: str, cabang: str) -> list:
+def _base_conds(spec: DocSpec, tbl, kantor: str) -> list:
+    # MULTI-COMPANY (sesi 25): every document lookup is company-scoped. The
+    # id_cabang column survives as the creating-branch tag only — it never
+    # filters (one branch per company in active use, journals/reports are
+    # separated per company, not per branch).
     conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] != "", tbl.c.status_data == 1]
-    if "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     if spec.invoice_type is not None:
         conds.append(tbl.c.transaction_type == spec.invoice_type)
     return conds
@@ -278,7 +280,7 @@ async def _header_row(session, spec: DocSpec, ident: str, kantor: str, cabang: s
     tbl = await get_table(spec.table)
     return (
         await session.execute(
-            select(tbl).where(*_base_conds(spec, tbl, kantor, cabang), tbl.c[spec.id_col] == ident)
+            select(tbl).where(*_base_conds(spec, tbl, kantor), tbl.c[spec.id_col] == ident)
         )
     ).first()
 
@@ -353,7 +355,7 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
         are SELECTed; the full header row comes from GET {path}/{id}."""
         kantor, cabang = ctx(user)
         tbl = await get_table(spec.table)
-        conds = _base_conds(spec, tbl, kantor, cabang)
+        conds = _base_conds(spec, tbl, kantor)
         if field2 == "AllAktif":
             conds += [tbl.c.status_aktif == 1, tbl.c.status_otorisasi == 1]
         elif field2 == "StatusOtorisasi" and q2 in ("0", "1"):
@@ -443,8 +445,7 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             # link frees its old source too
             tbl = await get_table(spec.table)
             old = (await session.execute(
-                select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == ident,
-                                  *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ))
+                select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == ident)
             )).first()
             prev_map = dict(old._mapping) if old else None
         await update_row(session, spec.table, spec.id_col, ident, values, user,
@@ -524,7 +525,7 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             if status == 1:
                 posted = await session.scalar(
                     select(func.count()).select_from(mt).where(
-                        mt.c.id_cabang == cabang, mt.c.kode_transaksi == kode,
+                        mt.c.id_kantor == kantor, mt.c.kode_transaksi == kode,
                         mt.c.no_dokumen == row_id, mt.c.status_transaksi == 1)
                 ) or 0
                 if not posted:
@@ -606,8 +607,6 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
                 raise ApiLogicError("table detail dokumen ini tidak memakai id_item sebagai kunci baris")
             conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id,
                      tbl.c.id_item == item_id]
-            if "id_cabang" in tbl.c:
-                conds.append(tbl.c.id_cabang == cabang)
             return tbl, conds, (await session.execute(select(tbl).where(*conds))).first()
 
         @router.put(f"{path}/{{row_id}}/details/{{item_id}}")
@@ -684,8 +683,6 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             await _header_row_or_fail(session, spec, row_id, kantor, cabang)
             tbl = await get_table(spec.other_fees_table)
             conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id]
-            if "id_cabang" in tbl.c:
-                conds.append(tbl.c.id_cabang == cabang)
             res = await session.execute(select(tbl).where(*conds))
             rows = [row_to_json(dict(r._mapping)) for r in res]
             # decoration same as item details (nama_analytic_account etc.) so the
@@ -797,8 +794,7 @@ async def _set_status_aktif(session, src_table: str, src_id_col: str, src_id: st
     await session.execute(
         update(st)
         .where(st.c[src_id_col] == src_id,
-               *( [st.c.id_kantor == kantor] if "id_kantor" in st.c else [] ),
-               *( [st.c.id_cabang == cabang] if "id_cabang" in st.c else [] ))
+               *( [st.c.id_kantor == kantor] if "id_kantor" in st.c else [] ))
         .values(status_aktif=value)
     )
 
@@ -830,8 +826,7 @@ async def _recompute_consumed_qty(session, spec: DocSpec, kantor: str, cabang: s
         select(dt.c.id_item, func.sum(dt.c.quantity).label("sent"))
         .select_from(dt.join(
             hdr, and_(hdr.c[spec.id_col] == dt.c[spec.id_col],
-                      hdr.c.id_kantor == kantor, hdr.c.status_data == 1,
-                      *( [hdr.c.id_cabang == cabang] if "id_cabang" in hdr.c else [] ))))
+                      hdr.c.id_kantor == kantor, hdr.c.status_data == 1)))
         .where(hdr.c[ref_col] == src_id,
                *( [dt.c.id_kantor == kantor] if "id_kantor" in dt.c else [] ))
         .group_by(dt.c.id_item)
@@ -862,8 +857,7 @@ async def _consumed_touch(session, spec: DocSpec, row_id: str, kantor: str, caba
     row itself is still present after a soft delete, so the same read works."""
     tbl = await get_table(spec.table)
     hdr = (await session.execute(
-        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id,
-                          *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ))
+        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id)
     )).first()
     if hdr is None and prev_map is None:
         return
@@ -884,7 +878,6 @@ async def _consumed_touch(session, spec: DocSpec, row_id: str, kantor: str, caba
                     count_stmt_conds=[
                         tbl.c[ref_col] == src_id,
                         tbl.c.status_data == 1,
-                        *( [tbl.c.id_cabang == cabang] if "id_cabang" in tbl.c else [] ),
                         *( [tbl.c.id_kantor == kantor] if "id_kantor" in tbl.c else [] ),
                     ],
                 )
@@ -903,7 +896,7 @@ async def _consumed_touch(session, spec: DocSpec, row_id: str, kantor: str, caba
             await _recompute_consumed(
                 session, spec, kantor, cabang, src_table, src_id_col, ref,
                 count_stmt_conds=[
-                    it.c.id_kantor == kantor, it.c.id_cabang == cabang,
+                    it.c.id_kantor == kantor,
                     it.c.transaction_type == spec.invoice_type,
                     it.c.reference_form_type == ftype,
                     it.c.id_reference_form == ref,
@@ -939,10 +932,7 @@ async def _recalc_totals(session, spec: DocSpec, row_id: str, kantor: str, caban
         return
 
     def where_on(t, extra: list | None = None):
-        w = [t.c.id_kantor == kantor, t.c[spec.id_col] == row_id]
-        if "id_cabang" in t.c:
-            w.append(t.c.id_cabang == cabang)
-        return w + (extra or [])
+        return [t.c.id_kantor == kantor, t.c[spec.id_col] == row_id] + (extra or [])
 
     hdr = (await session.execute(select(tbl).where(*where_on(tbl)))).first()
     if hdr is None:
@@ -1042,8 +1032,6 @@ async def _attach_source_prices(session, spec: DocSpec, row_id: str,
         if ref_col in sd.c:
             conds = [sd.c.id_kantor == kantor, sd.c[ref_col] == src_id,
                      sd.c.id_item.in_(items)]
-            if "id_cabang" in sd.c:
-                conds.append(sd.c.id_cabang == cabang)
             for r in await session.execute(select(sd).where(*conds)):
                 m = r._mapping
                 lines[str(m["id_item"])] = {
@@ -1060,8 +1048,6 @@ async def _attach_source_prices(session, spec: DocSpec, row_id: str,
 async def _details_all(session, spec: DocSpec, row_id: str, kantor: str, cabang: str) -> list[dict]:
     tbl = await get_table(spec.details_table)
     conds = [tbl.c.id_kantor == kantor, tbl.c[spec.id_col] == row_id]
-    if "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     res = await session.execute(select(tbl).where(*conds))
     rows = [row_to_json(dict(r._mapping)) for r in res]
     if spec.price_from_source:

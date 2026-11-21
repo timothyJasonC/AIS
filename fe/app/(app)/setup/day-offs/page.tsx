@@ -260,7 +260,7 @@ export default function DayOffsPage() {
         <div>
           <h1 className="text-xl font-bold">Hari Libur (Day-Off)</h1>
           <p className="text-sm text-slate-500">
-            Kalender hari libur per kantor/cabang — kode tanggal otomatis (YYYYMMDD)
+            Kalender hari libur per company — kode tanggal otomatis (YYYYMMDD)
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

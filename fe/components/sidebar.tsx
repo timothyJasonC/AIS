@@ -81,7 +81,7 @@ const NAV: NavSection[] = [
   {
     label: "Setup",
     items: [
-      { label: "Branch / Kantor", href: "/setup/branches", icon: Building2, mod: "setup" },
+      { label: "Company", href: "/setup/companies", icon: Building2, mod: "setup" },
       { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse, mod: "setup" },
       { label: "Department", href: "/setup/departments", icon: Network, mod: "setup" },
       { label: "Analytic Account", href: "/setup/analytic", icon: Briefcase, mod: "setup" },
@@ -346,7 +346,7 @@ export function Sidebar({
             >
               <div className="truncate text-white">{user.fullname}</div>
               <div className="truncate text-slate-400">
-                Kantor {user.id_kantor} · Cabang {user.id_cabang}
+                {(user as any).nama_kantor || user.id_kantor}
               </div>
             </div>
           )}

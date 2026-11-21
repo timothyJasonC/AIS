@@ -4,6 +4,7 @@
 import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
 import { idFromSlug } from "@/lib/slug";
+import { CUSTOMER_FORM_FIELDS } from "../fields";
 
 export default function CustomerDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -17,6 +18,8 @@ export default function CustomerDetailPage() {
       documentsPath={`/customers/${encodeURIComponent(id)}/documents`}
       titleKey="nama_customer"
       codeKey="id_customer"
+      table="customer"
+      formFields={CUSTOMER_FORM_FIELDS}
       sections={[
         {
           title: "Kontak",

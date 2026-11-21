@@ -112,7 +112,7 @@ async def _line_counts(session, kantor: str, cabang: str, ids: list) -> dict:
     ti = await get_table("transaction_invoice_advance_payment")
     res = await session.execute(
         select(ti.c.id_advance_payment, func.count().label("n")).where(
-            ti.c.id_kantor == kantor, ti.c.id_cabang == cabang,
+            ti.c.id_kantor == kantor,
             ti.c.id_advance_payment.in_(ids),
         ).group_by(ti.c.id_advance_payment)
     )
@@ -122,7 +122,7 @@ async def _line_counts(session, kantor: str, cabang: str, ids: list) -> dict:
 async def _load_payment(session, ap, kantor, cabang, pid: str, tt: int | None):
     """Fetch the active advance_payment row; resolves (and returns) the flow
     type when the caller left it out — errors when the id is ambiguous."""
-    conds = [ap.c.id_kantor == kantor, ap.c.id_cabang == cabang,
+    conds = [ap.c.id_kantor == kantor,
              ap.c.id_advance_payment == pid, ap.c.status_data == 1]
     if tt is not None:
         conds.append(ap.c.transaction_type == tt)
@@ -151,7 +151,7 @@ async def payments_list(
     if type is not None and type not in (1, 2):
         raise ApiLogicError("type must be 1 (penjualan) or 2 (pembelian)")
     ap = await get_table("advance_payment")
-    conds = [ap.c.id_kantor == kantor, ap.c.id_cabang == cabang, ap.c.status_data == 1]
+    conds = [ap.c.id_kantor == kantor, ap.c.status_data == 1]
     if type is not None:
         conds.append(ap.c.transaction_type == type)
     if field2 == "AllAktif":
@@ -202,7 +202,7 @@ async def open_invoices(
         raise ApiLogicError("type must be 1 (penjualan) or 2 (pembelian)")
     kantor, cabang = ctx(user)
     inv = await get_table("transaction_invoice")
-    conds = [inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+    conds = [inv.c.id_kantor == kantor,
              inv.c.transaction_type == type, inv.c.status_data == 1,
              inv.c.status_otorisasi == 1,
              inv.c.grand_total - func.coalesce(inv.c.total_paid, 0) > 0]
@@ -266,10 +266,9 @@ async def payment_detail(
         .select_from(ti.outerjoin(
             inv,
             (inv.c.id_kantor == ti.c.id_kantor)
-            & (inv.c.id_cabang == ti.c.id_cabang)
             & (inv.c.id_transaction_invoice == ti.c.id_transaction_invoice),
         ))
-        .where(ti.c.id_kantor == kantor, ti.c.id_cabang == cabang,
+        .where(ti.c.id_kantor == kantor,
                ti.c.id_advance_payment == pid)
         .order_by(ti.c.id_transaction_invoice)
     )
@@ -331,7 +330,7 @@ async def _clean_lines(session, body, kantor, cabang, pid: str, tt: int, partner
         select(inv.c.id_transaction_invoice, inv.c.transaction_type,
                inv.c.status_otorisasi, inv.c.id_customer_and_vendor,
                inv.c.grand_total, inv.c.total_paid)
-        .where(inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+        .where(inv.c.id_kantor == kantor,
                inv.c.status_data == 1, inv.c.id_transaction_invoice.in_(list(merged)))
     )
     found = {str(r._mapping.id_transaction_invoice): r._mapping for r in res}
@@ -517,7 +516,7 @@ async def payments_authorize(
     ti = await get_table("transaction_invoice_advance_payment")
     alloc = (await session.execute(
         select(ti.c.id_transaction_invoice, ti.c.grand_total)
-        .where(ti.c.id_kantor == kantor, ti.c.id_cabang == cabang,
+        .where(ti.c.id_kantor == kantor,
                ti.c.id_advance_payment == pid)
     )).all()
     if status == 1 and not alloc:
@@ -531,7 +530,7 @@ async def payments_authorize(
             for r in (await session.execute(
                 select(inv_now.c.id_transaction_invoice, inv_now.c.grand_total,
                        inv_now.c.total_paid, inv_now.c.status_otorisasi)
-                .where(inv_now.c.id_kantor == kantor, inv_now.c.id_cabang == cabang,
+                .where(inv_now.c.id_kantor == kantor,
                        inv_now.c.status_data == 1,
                        inv_now.c.id_transaction_invoice.in_(
                            [a.id_transaction_invoice for a in alloc]))
@@ -581,7 +580,7 @@ async def payments_authorize(
                 continue
             await session.execute(
                 update(inv)
-                .where(inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+                .where(inv.c.id_kantor == kantor,
                        inv.c.id_transaction_invoice == a.id_transaction_invoice)
                 .values(total_paid=func.coalesce(inv.c.total_paid, 0) + amt)
             )
@@ -594,7 +593,7 @@ async def payments_authorize(
                     continue
                 await session.execute(
                     update(inv)
-                    .where(inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+                    .where(inv.c.id_kantor == kantor,
                            inv.c.id_transaction_invoice == a.id_transaction_invoice)
                     .values(total_paid=func.greatest(
                         func.coalesce(inv.c.total_paid, 0) - amt, 0))

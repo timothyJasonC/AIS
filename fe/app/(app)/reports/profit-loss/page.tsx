@@ -1,38 +1,33 @@
 "use client";
 
-// GET /api/profit-loss (be/app/routers/reports.py) — Odoo-style laba rugi:
-// mutasi kelas 4 (pendapatan), 5 (HPP), 6 (beban) dalam rentang tanggal,
-// dihitung dari selisih saldo jurnal master_transaksi. Kolom pembanding =
-// periode sebelumnya dengan panjang rentang yang sama (compare=previous).
+// GET /api/profit-loss (be/app/routers/reports.py) — Laba Rugi AKUMULASI
+// tahun berjalan, gaya buku besar (adjustment 2026-11-21): inquiry tunggal
+// satu tanggal — window selalu 1 Januari s.d. tanggal itu. Baris akun punya
+// kolom Debit/Kredit (mutasi window) + Saldo (net) dan bisa di-expand ke
+// baris jurnal (GET /profit-loss/lines) seperti buku besar Odoo.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Button, DatePicker, Field, Select } from "@/components/ui";
+import { Button, DatePicker, Field } from "@/components/ui";
 import {
-  AccountTable,
   FilterBar,
+  GLTable,
+  type GLRow,
   ReportSheet,
   ReportTitle,
   SummaryLine,
-  type ReportRow,
 } from "@/components/report";
 
 interface Section {
   label: string;
-  rows: ReportRow[];
+  rows: GLRow[];
   total: number;
-}
-
-interface Summary {
-  revenue: number;
-  hpp: number;
-  opex: number;
-  gross: number;
-  net: number;
+  total_debit: number;
+  total_credit: number;
 }
 
 interface Data {
-  meta: { from: string; to: string; compare: string; prev_from: string | null; prev_to: string | null };
+  meta: { from: string; to: string; window_from: string };
   sections: Section[];
   summary: {
     revenue: number;
@@ -41,7 +36,6 @@ interface Data {
     opex: number;
     net_profit: number;
   };
-  prev_summary: Summary | null;
 }
 
 function iso(d: Date): string {
@@ -51,11 +45,6 @@ function iso(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function firstOfMonth(): string {
-  const d = new Date();
-  return iso(new Date(d.getFullYear(), d.getMonth(), 1));
-}
-
 function tglID(s: string | null): string {
   if (!s) return "";
   return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric" }).format(
@@ -63,10 +52,21 @@ function tglID(s: string | null): string {
   );
 }
 
+const SECTION_LABEL: Record<string, string> = {
+  PENDAPATAN: "Pendapatan",
+  "HARGA POKOK PENJUALAN": "Harga Pokok Penjualan",
+  BEBAN: "Beban Operasional",
+};
+
+const TOTAL_LABEL: Record<string, string> = {
+  PENDAPATAN: "Total Pendapatan",
+  "HARGA POKOK PENJUALAN": "Total HPP",
+  BEBAN: "Total Beban Operasional",
+};
+
 export default function ProfitLossPage() {
-  const [from, setFrom] = useState(firstOfMonth());
+  // inquiry tunggal — awal periode otomatis 1 Januari tahun tanggal tsb
   const [to, setTo] = useState(iso(new Date()));
-  const [compare, setCompare] = useState("previous");
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -75,37 +75,26 @@ export default function ProfitLossPage() {
     setLoading(true);
     setError("");
     try {
-      setData(await api<Data>("/profit-loss", { query: { from, to, compare } }));
+      setData(await api<Data>("/profit-loss", { query: { to } }));
     } catch (e: any) {
       setError(e.message);
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare]);
+  }, [to]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const showPrev = compare !== "none";
   const s = data?.summary;
-  const p = data?.prev_summary;
 
   return (
     <div>
       <FilterBar>
-        <Field label="Dari Tanggal">
-          <DatePicker value={from} onChange={setFrom} className="min-w-40" />
-        </Field>
-        <Field label="Sampai Tanggal">
+        <Field label="Sampai Tanggal (akumulasi 1 Januari)">
           <DatePicker value={to} onChange={setTo} className="min-w-40" />
-        </Field>
-        <Field label="Perbandingan">
-          <Select value={compare} onChange={(e) => setCompare(e.target.value)}>
-            <option value="previous">Periode sebelumnya</option>
-            <option value="none">Tanpa perbandingan</option>
-          </Select>
         </Field>
         <Button onClick={load} disabled={loading} className="mt-6">
           {loading ? "Memuat…" : "Terapkan"}
@@ -121,58 +110,31 @@ export default function ProfitLossPage() {
       {data && s && (
         <ReportSheet
           exportPath="/profit-loss"
-          exportQuery={{ from, to, compare }}
-          fileNameBase={`laba-rugi-${from}_${to}`}
+          exportQuery={{ to }}
+          fileNameBase={`laba-rugi-${data.meta.from}_${to}`}
         >
           <ReportTitle
-            title={`LAPORAN LABA RUGI`}
-            subtitle={`${tglID(data.meta.from)} – ${tglID(data.meta.to)}${
-              showPrev && data.meta.prev_from
-                ? ` · Pembanding ${tglID(data.meta.prev_from)} – ${tglID(data.meta.prev_to)}`
-                : ""
-            }`}
+            title="LAPORAN LABA RUGI"
+            subtitle={`Akumulasi ${tglID(data.meta.from)} s.d. ${tglID(data.meta.to)}`}
           />
 
           {data.sections.map((sec) => (
             <section key={sec.label} className="mb-6">
               <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700 mb-1.5">
-                {sec.label === "HARGA POKOK PENJUALAN"
-                  ? "Harga Pokok Penjualan"
-                  : sec.label === "PENDAPATAN"
-                    ? "Pendapatan"
-                    : "Beban Operasional"}
+                {SECTION_LABEL[sec.label] ?? sec.label}
               </h2>
-              <AccountTable rows={sec.rows} showPrev={showPrev} />
-              <SummaryLine
-                label={`Total ${sec.label === "HARGA POKOK PENJUALAN" ? "HPP" : sec.label.charAt(0) + sec.label.slice(1).toLowerCase()}`}
-                value={sec.total}
-                prev={
-                  showPrev
-                    ? sec.label === "PENDAPATAN"
-                      ? p?.revenue
-                      : sec.label === "HARGA POKOK PENJUALAN"
-                        ? p?.hpp
-                        : p?.opex
-                    : undefined
-                }
-                showPrev={showPrev}
+              <GLTable
+                key={`${sec.label}-${to}`}
+                rows={sec.rows}
+                linesPath="/profit-loss/lines"
+                lineQuery={{ to }}
               />
+              <SummaryLine label={TOTAL_LABEL[sec.label] ?? `Total ${sec.label}`} value={sec.total} />
             </section>
           ))}
 
-          <SummaryLine
-            label="Laba Kotor"
-            value={s.gross_profit}
-            prev={showPrev ? p?.gross : undefined}
-            showPrev={showPrev}
-          />
-          <SummaryLine
-            label="Laba Bersih"
-            value={s.net_profit}
-            prev={showPrev ? p?.net : undefined}
-            showPrev={showPrev}
-            strong
-          />
+          <SummaryLine label="Laba Kotor" value={s.gross_profit} />
+          <SummaryLine label="Laba Bersih" value={s.net_profit} strong />
         </ReportSheet>
       )}
     </div>

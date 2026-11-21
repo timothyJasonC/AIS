@@ -6,7 +6,7 @@ endpoints and the /export endpoints always show identical numbers:
   block, per-section labelled tables, indent by COA level, money cells numeric
   with '#,##0.00', section totals with a thin top border.
 - PDF (reportlab platypus, A4 portrait): same content laid out as the web
-  sheet — company header, section tables (Perkiraan | Saldo [| Saldo Awal])
+  sheet — company header, section tables (Perkiraan | Debit | Kredit | Saldo)
   with per-level indentation, LINEBEFORE rules on total lines, totals box at
   the bottom of the last page, page number in the footer.
 """
@@ -22,7 +22,17 @@ from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-COMPANY = "PT Median Sejahtera"
+# Company name is NOT hardcoded: every build_* in routers/reports.py puts
+# meta.company_name (setup_kantor.nama_kantor of the ACTIVE company) into the
+# data dict, so renamed companies and multi-company exports always print the
+# right name. The fallback only covers hand-built dicts without meta.
+_DEFAULT_COMPANY = "Perusahaan"
+
+
+def _company(data: dict) -> str:
+    return str((data.get("meta") or {}).get("company_name") or _DEFAULT_COMPANY)
+
+
 MONEY_FMT = "#,##0.00"
 
 # --- XLSX styles (openpyxl uses hex without '#') ------------------------------
@@ -83,45 +93,32 @@ def _acct_label(r: dict) -> str:
 
 
 def _meta(data: dict, report: str) -> tuple[str, str]:
-    """(report title, subtitle w/ period + compare note) straight from meta."""
+    """(report title, subtitle w/ period note) straight from meta. Since the
+    2026-11-21 adjustment both financial reports are ONE-date inquiries: data
+    1 Jan s.d. tanggal — spelled out in the subtitle."""
     m = data["meta"]
+    window = f"  ·  Akumulasi {m.get('window_from', m.get('from'))} s.d. {m.get('as_of', m.get('to'))}"
     if report == "balance_sheet":
         title = "NERACA"
         sub = f"Per {m['as_of']}"
-        if m.get("opening_as_of"):
-            sub += f"  ·  Saldo awal per {m['opening_as_of']}"
     elif report == "analytic":
         title = "LAPORAN ANALITIK PEMBELIAN"
         sub = f"{m['from']} s.d. {m['to']}  ·  Commitment dari Purchase Order, Aktual dari Purchase Invoice (terotorisasi)"
     else:
         title = "LAPORAN LABA RUGI"
         sub = f"{m['from']} s.d. {m['to']}"
-        if m.get("prev_from"):
-            sub += f"  ·  Pembanding {m['prev_from']} s.d. {m['prev_to']}"
-    scope = f"Kantor {m['id_kantor']} · Cabang {m['id_cabang']} · Dicetak {dt.date.today().isoformat()}"
-    return title, f"{sub}\n{scope}"
-
-
-def _row_prev(r: dict):
-    v = r.get("prev_balance")
-    return v if v is not None else 0.0
-
-
-def _show_prev(data: dict, report: str) -> bool:
-    if data["meta"]["compare"] == "none":
-        return False
-    if report == "balance_sheet":
-        return True
-    # P&L only ever carries per-row compare data when prev_summary came back
-    return data.get("prev_summary") is not None
+        window = ""
+    scope = (f"Company {m.get('company_name') or m['id_kantor']}"
+             f" · Dicetak {dt.date.today().isoformat()}")
+    return title, f"{sub}{window}\n{scope}"
 
 
 # =============================================================================
 # XLSX (openpyxl)
 # =============================================================================
 
-def _x_header(ws, title: str, sub: str) -> None:
-    ws["A1"] = COMPANY
+def _x_header(ws, company: str, title: str, sub: str) -> None:
+    ws["A1"] = company
     ws["A1"].font = _X_TITLE
     ws["A2"] = title
     ws["A2"].font = _X_SUB
@@ -129,46 +126,50 @@ def _x_header(ws, title: str, sub: str) -> None:
     ws["A3"].font = _X_NOTE
 
 
-def _x_table_header(ws, row: int, show_prev: bool) -> int:
-    ws.cell(row=row, column=1, value="Perkiraan").font = _X_HEAD
-    ws.cell(row=row, column=2, value="Saldo").font = _X_HEAD
-    ws.cell(row=row, column=2).alignment = Alignment(horizontal="right")
-    if show_prev:
-        c = ws.cell(row=row, column=3, value="Saldo Awal")
+# GL-style layout (adjustment 2026-11-21): Perkiraan | Debit | Kredit | Saldo
+# — Debit/Kredit = mutasi window inquiry, Saldo = saldo kumulatif s/d tanggal
+# (mirrors the web table; the journal-line drill-down stays a web feature).
+_X_COLS = ("Perkiraan", "Debit", "Kredit", "Saldo")
+
+
+def _money_opt(v):
+    """Plug rows (Laba Tahun Berjalan) carry no own postings -> blank cells."""
+    return "" if v is None else _money_num(v)
+
+
+def _x_table_header(ws, row: int) -> int:
+    for i, h in enumerate(_X_COLS, start=1):
+        c = ws.cell(row=row, column=i, value=h)
         c.font = _X_HEAD
-        c.alignment = Alignment(horizontal="right")
+        if i > 1:
+            c.alignment = Alignment(horizontal="right")
     return row + 1
 
 
-def _x_row(ws, row: int, r: dict, show_prev: bool) -> int:
+def _x_row(ws, row: int, r: dict) -> int:
     c = ws.cell(row=row, column=1, value=f"{_acct_name(r)} ({r['account_no']})")
     c.alignment = Alignment(indent=1 + int(r["level"]))  # group/leaf indent by COA level
     if r["is_group"]:
         c.font = _X_GROUP
-    b = ws.cell(row=row, column=2, value=_money_num(r["balance"]))
-    b.number_format = MONEY_FMT
-    if r["is_group"]:
-        b.font = _X_GROUP
-    if show_prev:
-        d = ws.cell(row=row, column=3, value=_money_num(_row_prev(r)))
-        d.number_format = MONEY_FMT
-        d.font = _X_NOTE
+    for col, key in ((2, "debit"), (3, "credit"), (4, "balance")):
+        b = ws.cell(row=row, column=col, value=_money_opt(r.get(key)))
+        if b.value != "":
+            b.number_format = MONEY_FMT
+        if r["is_group"]:
+            b.font = _X_GROUP
     return row + 1
 
 
-def _x_total_row(ws, row: int, label: str, value, prev, show_prev: bool) -> int:
+def _x_total_row(ws, row: int, label: str, debit, credit, saldo) -> int:
     c = ws.cell(row=row, column=1, value=label)
     c.font = _X_TOTAL
     c.border = _X_THIN_TOP
-    b = ws.cell(row=row, column=2, value=_money_num(value))
-    b.number_format = MONEY_FMT
-    b.font = _X_TOTAL
-    b.border = _X_THIN_TOP
-    if show_prev:
-        d = ws.cell(row=row, column=3, value=_money_num(prev))
-        d.number_format = MONEY_FMT
-        d.font = _X_TOTAL
-        d.border = _X_THIN_TOP
+    for col, v in ((2, debit), (3, credit), (4, saldo)):
+        b = ws.cell(row=row, column=col, value=_money_opt(v))
+        if b.value != "":
+            b.number_format = MONEY_FMT
+        b.font = _X_TOTAL
+        b.border = _X_THIN_TOP
     return row + 1
 
 
@@ -176,39 +177,38 @@ def _x_tail(ws, row: int, blank: bool) -> int:
     return row + (2 if blank else 1)
 
 
-def _x_finish(ws, show_prev: bool) -> None:
+def _x_finish(ws) -> None:
     ws.column_dimensions["A"].width = 54
-    ws.column_dimensions["B"].width = 18
-    if show_prev:
-        ws.column_dimensions["C"].width = 18
+    for col in ("B", "C", "D"):
+        ws.column_dimensions[col].width = 18
     ws.sheet_view.showGridLines = False
 
 
 def balance_sheet_xlsx(data: dict) -> bytes:
     title, sub = _meta(data, "balance_sheet")
-    show_prev = _show_prev(data, "balance_sheet")
     wb = Workbook()
     ws = wb.active
     ws.title = "Neraca"
-    _x_header(ws, title, sub)
+    _x_header(ws, _company(data), title, sub)
     row = 5
     for sec in data["sections"]:
         ws.cell(row=row, column=1, value=sec["label"]).font = _X_LABEL
         row += 1
-        row = _x_table_header(ws, row, show_prev)
+        row = _x_table_header(ws, row)
         for r in sec["rows"]:
-            row = _x_row(ws, row, r, show_prev)
-        row = _x_total_row(ws, row, f"Total {sec['label'].title()}", sec["total"],
-                           sec.get("total_prev"), show_prev)
+            row = _x_row(ws, row, r)
+        row = _x_total_row(ws, row, f"Total {sec['label'].title()}",
+                           sec.get("total_debit"), sec.get("total_credit"), sec["total"])
         row = _x_tail(ws, row, blank=True)
     t = data["totals"]
-    kl_prev = None
-    if show_prev:
-        kl_prev = round(sum((sec.get("total_prev") or 0.0)
-                            for sec in data["sections"] if sec["label"] != "ASET"), 2)
-    row = _x_total_row(ws, row, "Total Aset", t["total_aset"], t.get("total_aset_prev"), show_prev)
-    _x_total_row(ws, row, "Total Kewajiban dan Modal", t["total_kewajiban_modal"], kl_prev, show_prev)
-    _x_finish(ws, show_prev)
+    kl_dr = round(sum(s.get("total_debit") or 0.0 for s in data["sections"] if s["label"] != "ASET"), 2)
+    kl_cr = round(sum(s.get("total_credit") or 0.0 for s in data["sections"] if s["label"] != "ASET"), 2)
+    row = _x_total_row(ws, row, "Total Aset",
+                       next(s.get("total_debit") for s in data["sections"] if s["label"] == "ASET"),
+                       next(s.get("total_credit") for s in data["sections"] if s["label"] == "ASET"),
+                       t["total_aset"])
+    _x_total_row(ws, row, "Total Kewajiban dan Modal", kl_dr, kl_cr, t["total_kewajiban_modal"])
+    _x_finish(ws)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -216,28 +216,25 @@ def balance_sheet_xlsx(data: dict) -> bytes:
 
 def profit_loss_xlsx(data: dict) -> bytes:
     title, sub = _meta(data, "profit_loss")
-    show_prev = _show_prev(data, "profit_loss")
-    p = data.get("prev_summary") or {}
     wb = Workbook()
     ws = wb.active
     ws.title = "Laba Rugi"
-    _x_header(ws, title, sub)
+    _x_header(ws, _company(data), title, sub)
     row = 5
     for sec in data["sections"]:
         label = "HARGA POKOK PENJUALAN" if sec["label"].startswith("HARGA") else sec["label"]
         ws.cell(row=row, column=1, value=label).font = _X_LABEL
         row += 1
-        row = _x_table_header(ws, row, show_prev)
+        row = _x_table_header(ws, row)
         for r in sec["rows"]:
-            row = _x_row(ws, row, r, show_prev)
-        prev_total = p.get({"PENDAPATAN": "revenue", "HARGA POKOK PENJUALAN": "hpp"}.get(
-            sec["label"], "opex"))
-        row = _x_total_row(ws, row, f"Total {sec['label'].title()}", sec["total"], prev_total, show_prev)
+            row = _x_row(ws, row, r)
+        row = _x_total_row(ws, row, f"Total {sec['label'].title()}",
+                           sec.get("total_debit"), sec.get("total_credit"), sec["total"])
         row = _x_tail(ws, row, blank=True)
     s = data["summary"]
-    row = _x_total_row(ws, row, "Laba Kotor", s["gross_profit"], p.get("gross"), show_prev)
-    row = _x_total_row(ws, row, "Laba Bersih", s["net_profit"], p.get("net"), show_prev)
-    _x_finish(ws, show_prev)
+    row = _x_total_row(ws, row, "Laba Kotor", None, None, s["gross_profit"])
+    _x_total_row(ws, row, "Laba Bersih", None, None, s["net_profit"])
+    _x_finish(ws)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -249,7 +246,7 @@ def _analytic_xlsx(data: dict) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Analitik"
-    _x_header(ws, title, sub)
+    _x_header(ws, _company(data), title, sub)
     row = 5
     for col, h in enumerate(("Analitik", "Commitment", "Aktual", "Selisih"), start=1):
         c = ws.cell(row=row, column=col, value=h)
@@ -322,8 +319,8 @@ def _cell_style(level: int, bold: bool) -> ParagraphStyle:
     return _CELL_STYLES[key]
 
 
-def _pdf_col_widths(name_w: float, show_prev: bool) -> list[float]:
-    return [name_w, 33 * mm] + ([31 * mm] if show_prev else [])
+def _pdf_col_widths(name_w: float) -> list[float]:
+    return [name_w, 28 * mm, 28 * mm, 28 * mm]
 
 
 def _pdf_table_style(n_rows: int, group_rows: list[int], total_rows: list[int],
@@ -346,44 +343,36 @@ def _pdf_table_style(n_rows: int, group_rows: list[int], total_rows: list[int],
     return TableStyle(cmds)
 
 
-def _pdf_section(rows: list[dict], total_label: str, total, total_prev,
-                 show_prev: bool, name_w: float) -> Table:
-    """One section: Perkiraan|Saldo[|Saldo Awal] header, indented account rows,
-    bold total line w/ LINEBEFORE."""
-    head = [Paragraph("Perkiraan", _P_TH), Paragraph("Saldo", _P_TH_R)]
-    if show_prev:
-        head.append(Paragraph("Saldo Awal", _P_TH_R))
+def _pdf_section(rows: list[dict], total_label: str, debit, credit, total,
+                 name_w: float) -> Table:
+    """One section: Perkiraan|Debit|Kredit|Saldo header, indented account
+    rows, bold total line w/ LINEBEFORE."""
+    head = [Paragraph("Perkiraan", _P_TH), Paragraph("Debit", _P_TH_R),
+            Paragraph("Kredit", _P_TH_R), Paragraph("Saldo", _P_TH_R)]
     data = [head]
     group_rows, total_rows, bold_rows = [], [], []
     for i, r in enumerate(rows, start=1):
         cell = [Paragraph(_acct_label(r), _cell_style(int(r["level"]), bool(r["is_group"]))),
+                _fmt_money(r.get("debit")), _fmt_money(r.get("credit")),
                 _fmt_money(r["balance"])]
-        if show_prev:
-            cell.append(_fmt_money(_row_prev(r)))
         data.append(cell)
         if r["is_group"]:
             group_rows.append(i)
     total_rows.append(len(rows) + 1)
     bold_rows.append(len(rows) + 1)
-    tcell = [Paragraph(_esc(total_label), _P_CELL_B), _fmt_money(total)]
-    if show_prev:
-        tcell.append(_fmt_money(total_prev))
+    tcell = [Paragraph(_esc(total_label), _P_CELL_B), _fmt_money(debit),
+             _fmt_money(credit), _fmt_money(total)]
     data.append(tcell)
-    t = Table(data, colWidths=_pdf_col_widths(name_w, show_prev), repeatRows=1)
+    t = Table(data, colWidths=_pdf_col_widths(name_w), repeatRows=1)
     t.setStyle(_pdf_table_style(len(data), group_rows, total_rows, bold_rows))
     return t
 
 
-def _pdf_totals_box(lines: list[tuple[str, object, object]], show_prev: bool,
-                    name_w: float) -> Table:
+def _pdf_totals_box(lines: list[tuple[str, object]], name_w: float) -> Table:
     """Totals box at the bottom of the report (label + bold money, framed)."""
-    data = []
-    for label, v, prev in lines:
-        cell = [Paragraph(_esc(label), _P_CELL_B), _fmt_money(v)]
-        if show_prev:
-            cell.append(_fmt_money(prev))
-        data.append(cell)
-    t = Table(data, colWidths=_pdf_col_widths(name_w, show_prev))
+    data = [[Paragraph(_esc(label), _P_CELL_B), "", "", _fmt_money(v)]
+            for label, v in lines]
+    t = Table(data, colWidths=_pdf_col_widths(name_w))
     cmds = [
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
@@ -400,60 +389,50 @@ def _pdf_totals_box(lines: list[tuple[str, object, object]], show_prev: bool,
     return t
 
 
-def _pdf_story(kind: str, data: dict, name_w: float, show_prev: bool) -> list:
+def _pdf_story(kind: str, data: dict, name_w: float) -> list:
     title, sub = _meta(data, kind)
     period, scope = sub.split("\n", 1)
     story: list = [
         Paragraph("BeMediOn", _P_BRAND),
-        Paragraph(COMPANY, _P_TITLE),
+        Paragraph(_esc(_company(data)), _P_TITLE),
         Spacer(1, 4),
         Paragraph(_esc(title), _P_REPORT),
         Paragraph(_esc(period), _P_SUB),
         Paragraph(_esc(scope), _P_META),
     ]
-    rule = Table([[""]], colWidths=[name_w + 33 * mm + (31 * mm if show_prev else 0)],
-                 rowHeights=[1.2])
+    rule = Table([[""]], colWidths=[name_w + 84 * mm], rowHeights=[1.2])
     rule.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), _C_RULE)]))
     story += [rule, Spacer(1, 2)]
     if kind == "balance_sheet":
         for sec in data["sections"]:
             story.append(Paragraph(sec["label"].title(), _P_SECTION))
-            story.append(_pdf_section(sec["rows"],
-                                      f"Total {sec['label'].title()}", sec["total"],
-                                      sec.get("total_prev"), show_prev, name_w))
+            story.append(_pdf_section(sec["rows"], f"Total {sec['label'].title()}",
+                                      sec.get("total_debit"), sec.get("total_credit"),
+                                      sec["total"], name_w))
             story.append(Spacer(1, 6))
         t = data["totals"]
-        kl_prev = None
-        if show_prev:
-            kl_prev = round(sum((sec.get("total_prev") or 0.0)
-                                for sec in data["sections"] if sec["label"] != "ASET"), 2)
         story.append(Spacer(1, 8))
         story.append(_pdf_totals_box(
-            [("Total Aset", t["total_aset"], t.get("total_aset_prev")),
-             ("Total Kewajiban dan Modal", t["total_kewajiban_modal"], kl_prev)],
-            show_prev, name_w))
+            [("Total Aset", t["total_aset"]),
+             ("Total Kewajiban dan Modal", t["total_kewajiban_modal"])], name_w))
     else:
-        p = data.get("prev_summary") or {}
-        keys = {"PENDAPATAN": "revenue", "HARGA POKOK PENJUALAN": "hpp"}
         for sec in data["sections"]:
             story.append(Paragraph(sec["label"].title(), _P_SECTION))
-            story.append(_pdf_section(sec["rows"],
-                                      f"Total {sec['label'].title()}", sec["total"],
-                                      p.get(keys.get(sec["label"], "opex")), show_prev, name_w))
+            story.append(_pdf_section(sec["rows"], f"Total {sec['label'].title()}",
+                                      sec.get("total_debit"), sec.get("total_credit"),
+                                      sec["total"], name_w))
             story.append(Spacer(1, 6))
         s = data["summary"]
         story.append(Spacer(1, 8))
         story.append(_pdf_totals_box(
-            [("Laba Kotor", s["gross_profit"], p.get("gross")),
-             ("Laba Bersih", s["net_profit"], p.get("net"))],
-            show_prev, name_w))
+            [("Laba Kotor", s["gross_profit"]), ("Laba Bersih", s["net_profit"])], name_w))
     return story
 
 
-def _pdf_bytes(title: str, story: list) -> bytes:
+def _pdf_bytes(title: str, story: list, company: str) -> bytes:
     buf = BytesIO()
     doc = SimpleDocTemplate(
-        buf, pagesize=A4, title=title, author=COMPANY,
+        buf, pagesize=A4, title=title, author=company,
         leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=20 * mm,
     )
 
@@ -464,7 +443,7 @@ def _pdf_bytes(title: str, story: list) -> bytes:
         canvas.line(18 * mm, 14 * mm, A4[0] - 18 * mm, 14 * mm)
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(_C_MUTED)
-        canvas.drawString(18 * mm, 9.5 * mm, f"{COMPANY} — {title}")
+        canvas.drawString(18 * mm, 9.5 * mm, f"{company} — {title}")
         canvas.drawRightString(A4[0] - 18 * mm, 9.5 * mm, f"Halaman {canvas.getPageNumber()}")
         canvas.restoreState()
 
@@ -513,14 +492,14 @@ def _analytic_pdf(data: dict) -> bytes:
     rule.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), _C_RULE)]))
     story = [
         Paragraph("BeMediOn", _P_BRAND),
-        Paragraph(COMPANY, _P_TITLE),
+        Paragraph(_esc(_company(data)), _P_TITLE),
         Spacer(1, 4),
         Paragraph(_esc(title), _P_REPORT),
         Paragraph(_esc(period), _P_SUB),
         Paragraph(_esc(scope), _P_META),
         rule, Spacer(1, 2), tbl,
     ]
-    return _pdf_bytes("Laporan Analitik Pembelian", story)
+    return _pdf_bytes("Laporan Analitik Pembelian", story, _company(data))
 
 
 def render_report(report: str, data: dict, kind: str) -> bytes:
@@ -536,7 +515,6 @@ def render_report(report: str, data: dict, kind: str) -> bytes:
         return balance_sheet_xlsx(data) if report == "balance_sheet" else profit_loss_xlsx(data)
     if report == "analytic":
         return _analytic_pdf(data)
-    show_prev = _show_prev(data, report)
     title = "Neraca" if report == "balance_sheet" else "Laporan Laba Rugi"
-    name_w = A4[0] - 36 * mm - 33 * mm - (31 * mm if show_prev else 0)
-    return _pdf_bytes(title, _pdf_story(report, data, name_w, show_prev))
+    name_w = A4[0] - 36 * mm - 84 * mm  # 3 money columns of 28 mm
+    return _pdf_bytes(title, _pdf_story(report, data, name_w), _company(data))

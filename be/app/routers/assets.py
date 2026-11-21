@@ -116,7 +116,7 @@ def _month_bounds(month: str) -> tuple[date, date]:
 async def _get_asset(session, kantor: str, cabang: str, asset_id: str):
     fa = await get_table("fixed_assets")
     row = (await session.execute(
-        select(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+        select(fa).where(fa.c.id_kantor == kantor,
                          fa.c.id_fixed_assets == asset_id, fa.c.status_data == 1)
     )).first()
     if row is None:
@@ -132,7 +132,7 @@ async def _depr_sums(session, cabang: str, ids: list[str]) -> dict[str, float]:
     mt = await get_table("master_transaksi")
     res = await session.execute(
         select(mt.c.no_dokumen, func.coalesce(func.sum(mt.c.nominal), 0).label("total"))
-        .where(mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+        .where(mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
                mt.c.kode_transaksi == "DEPR", mt.c.no_dokumen.in_(ids))
         .group_by(mt.c.no_dokumen)
     )
@@ -163,7 +163,7 @@ async def _preview_rows(session, kantor: str, cabang: str, month: str,
     bulan terakhir memakai nilai tersisa, bukan bulanan penuh)."""
     fa = await get_table("fixed_assets")
     assets = [dict(r._mapping) for r in (await session.execute(
-        select(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+        select(fa).where(fa.c.id_kantor == kantor,
                          fa.c.status_data == 1, fa.c.status_otorisasi == 1,
                          fa.c.status_aktif == 1,
                          or_(fa.c.asset_status.is_(None), fa.c.asset_status != "JUAL",
@@ -176,7 +176,7 @@ async def _preview_rows(session, kantor: str, cabang: str, month: str,
         mt = await get_table("master_transaksi")
         res = await session.execute(
             select(mt.c.no_dokumen).where(
-                mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+                mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
                 mt.c.kode_transaksi == "DEPR",
                 mt.c.tanggal_transaksi >= month_start, mt.c.tanggal_transaksi <= month_end,
                 mt.c.no_dokumen.in_(ids),
@@ -324,7 +324,7 @@ async def asset_detail(
     history = [
         row_to_json(dict(r._mapping))
         for r in (await session.execute(
-            select(mt).where(mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+            select(mt).where(mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
                              mt.c.kode_transaksi == "DEPR", mt.c.no_dokumen == asset_id)
             .order_by(mt.c.tanggal_transaksi, mt.c.reg_no)
         ))
@@ -839,7 +839,7 @@ async def asset_bulk_authorize(
         try:
             async with session.begin_nested():
                 row = (await session.execute(
-                    select(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+                    select(fa).where(fa.c.id_kantor == kantor,
                                      fa.c.id_fixed_assets == asset_id, fa.c.status_data == 1)
                 )).first()
                 if row is None:
@@ -945,7 +945,7 @@ async def depreciation_run(
                     counter_ref="DEPN", prefix="DEP",
                 )
                 await session.execute(
-                    update(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+                    update(fa).where(fa.c.id_kantor == kantor,
                                      fa.c.id_fixed_assets == r["id"]).values(
                         book_value=r["nbv_after"],
                         update_user=user.get("sub", ""), update_date=datetime.now(),
@@ -1056,7 +1056,7 @@ async def asset_dispose(
                            lines=pairs, counter_ref="DISP", prefix="DSP")
     fa = await get_table("fixed_assets")
     await session.execute(
-        update(fa).where(fa.c.id_kantor == kantor, fa.c.id_cabang == cabang,
+        update(fa).where(fa.c.id_kantor == kantor,
                          fa.c.id_fixed_assets == asset_id).values(
             asset_status="JUAL", status_aktif=0, book_value=0.0,
             update_user=user.get("sub", ""), update_date=datetime.now(),

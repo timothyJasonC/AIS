@@ -162,6 +162,7 @@ view_meta = MetaData()
 view_all_transaksi = Table(
     "view_all_transaksi",
     view_meta,
+    Column("id_kantor", String(8)),
     Column("id_cabang", String(6)),
     Column("tanggal_transaksi", Date),
     Column("kode_transaksi", String(20)),

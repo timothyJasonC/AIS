@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { api, getUser } from "@/lib/api";
 import { LEVEL_LABELS, type Level } from "@/lib/access";
 
 // Role-aware dashboard. The BE returns one `sections` entry per RBAC module
@@ -150,6 +150,7 @@ function SectionCard({ sec }: { sec: Section }) {
 }
 
 export default function DashboardPage() {
+  const user = getUser();
   const [data, setData] = useState<Dash | null>(null);
   const [error, setError] = useState("");
 
@@ -171,7 +172,7 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-xl font-bold">Dashboard</h1>
         <p className="text-sm text-slate-500">
-          Kantor {data?.id_kantor ?? "-"} &middot; Cabang {data?.id_cabang ?? "-"}
+          Company {user?.nama_kantor || data?.id_kantor || "-"}
           {today ? ` · ${today}` : ""}
         </p>
       </div>

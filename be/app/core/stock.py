@@ -58,6 +58,26 @@ from .service import ApiLogicError, as_date, ctx, list_details
 CENTRE = "CENTRE"  # legacy display name for the '' (no) warehouse
 _Q2 = Decimal("0.01")
 
+# Item types that NEVER touch the warehouse ledger (adjustment 2026-11-21):
+# ref_umum_detil 00015 — 1 Inventory Part, 2 Non Inventory Part, 3 Service,
+# 4 Group. Posting a service/non-stock line created day rows + an OUT
+# movement that died on the no-negative-stock gate, so selling services blew
+# up with "stok tidak cukup" (the legacy engine routed stock accounts per
+# setup_transaksi modul 007 instead and skipped these items). Empty/NULL type
+# stays stockable — legacy/demo items predate the field being set.
+NON_STOCK_TYPES = frozenset({"2", "3", "4"})
+
+
+async def _item_types(session, kantor, cabang, items: set[str]) -> dict[str, str]:
+    if not items:
+        return {}
+    it = await get_table("item")
+    res = await session.execute(
+        select(it.c.id_item, it.c.item_type).where(
+            it.c.id_kantor == kantor, it.c.id_item.in_(items))
+    )
+    return {str(r.id_item): str(r.item_type or "").strip() for r in res}
+
 
 def _dec(value) -> Decimal | None:
     if value in (None, ""):
@@ -154,7 +174,7 @@ async def _item_snapshot(session, kantor, cabang, item: str):
     it = await get_table("item")
     row = (await session.execute(
         select(it.c.nama_item, it.c.current_qty, it.c.current_price, it.c.current_total)
-        .where(it.c.id_kantor == kantor, it.c.id_cabang == cabang, it.c.id_item == item)
+        .where(it.c.id_kantor == kantor, it.c.id_item == item)
         .with_for_update()
     )).first()
     if row is None:
@@ -171,8 +191,7 @@ async def _wh_label(session, kantor, cabang, warehouse: str, cache: dict) -> str
         sw = await get_table("setup_warehouse")
         name = await session.scalar(
             select(sw.c.warehouse_name).where(
-                sw.c.id_kantor == kantor, sw.c.id_cabang == cabang,
-                sw.c.id_warehouse == warehouse)
+                sw.c.id_kantor == kantor, sw.c.id_warehouse == warehouse)
         )
         if not name:
             raise ApiLogicError(f"gudang '{warehouse}' tidak dikenal")
@@ -186,10 +205,16 @@ async def _build_movements(session, kantor, cabang, sdoc: StockDoc,
     routing replaced by the document type — see module docstring)."""
     sp = sdoc.spec
     mv: list[Movement] = []
+    types = await _item_types(
+        session, kantor, cabang,
+        {str(r.get("id_item") or "").strip() for r in details if r.get("id_item")},
+    )
     for row in details:
         item = str(row.get("id_item") or "").strip()
         if not item:
             continue
+        if types.get(item, "") in NON_STOCK_TYPES:
+            continue  # service / non-inventory / group — no warehouse ledger
         qty = _dec(row.get(sp.qty_col)) or Decimal(0)
         if qty < 0:
             raise ApiLogicError(f"item '{item}': quantity tidak boleh negatif")
@@ -333,14 +358,14 @@ async def _apply_movement(session, kantor, cabang, tgl, m: Movement, *,
         await session.execute(update(qb).where(*conds).values(
             dr_mutasi=qb.c.dr_mutasi + m.qty))
         await session.execute(update(it).where(
-            it.c.id_kantor == kantor, it.c.id_cabang == cabang, it.c.id_item == m.item
+            it.c.id_kantor == kantor, it.c.id_item == m.item
         ).values(
             current_qty=it.c.current_qty + m.qty,
             current_total=it.c.current_total + m.value,
         ))
         if m.reprice:  # moving average after the receipt (legacy D-branch reprice)
             await session.execute(update(it).where(
-                it.c.id_kantor == kantor, it.c.id_cabang == cabang, it.c.id_item == m.item
+                it.c.id_kantor == kantor, it.c.id_item == m.item
             ).values(current_price=case(
                 (it.c.current_qty > 0,
                  func.round(it.c.current_total / func.nullif(it.c.current_qty, 0), 2)),
@@ -349,7 +374,7 @@ async def _apply_movement(session, kantor, cabang, tgl, m: Movement, *,
         await session.execute(update(qb).where(*conds).values(
             cr_mutasi=qb.c.cr_mutasi + m.qty))
         await session.execute(update(it).where(
-            it.c.id_kantor == kantor, it.c.id_cabang == cabang, it.c.id_item == m.item
+            it.c.id_kantor == kantor, it.c.id_item == m.item
         ).values(
             current_qty=it.c.current_qty - m.qty,
             current_total=it.c.current_total - m.value,
@@ -525,26 +550,31 @@ async def rebuild_stock(session, kantor: str, cabang: str, *, log=print) -> dict
                                               t.c.id_cabang == cabang))
     it = await get_table("item")
     await session.execute(update(it).where(
-        it.c.id_kantor == kantor, it.c.id_cabang == cabang
+        it.c.id_kantor == kantor
     ).values(current_qty=0, current_total=0))
 
     OB_EV, DOC_EV = 0, 1  # openings first on the same date (they seed the balance)
     events: list[tuple[dt.date, int, tuple]] = []
     ob = await get_table("item_opening_balance")
-    for r in (await session.execute(
+    ob_rows = (await session.execute(
         select(ob).where(ob.c.id_kantor == kantor, ob.c.id_cabang == cabang,
                          ob.c.flag_data == 1).order_by(ob.c.tanggal, ob.c.reg_no)
-    )).all():
+    )).all()
+    ob_types = await _item_types(session, kantor, cabang,
+                                 {str(r.id_item) for r in ob_rows if r.id_item})
+    for r in ob_rows:
         tgl = as_date(r.tanggal)
         if tgl is None:
             log(f"  skip opening balance item={r.id_item} reg={r.reg_no}: tanggal tidak valid")
             continue
+        if ob_types.get(str(r.id_item), "") in NON_STOCK_TYPES:
+            continue  # service/non-inventory opening rows never hit the ledger
         events.append((tgl, OB_EV, ("OB", r, "")))
     for sdoc in STOCK_DOCS.values():
         h = await get_table(sdoc.table)
         for doc_id, doc_date in await session.execute(
             select(h.c[sdoc.id_col], h.c[sdoc.date_col]).where(
-                h.c.id_kantor == kantor, h.c.id_cabang == cabang,
+                h.c.id_kantor == kantor,
                 h.c.status_otorisasi == 1, h.c.status_data == 1)
         ):
             tgl = as_date(doc_date)
@@ -571,8 +601,7 @@ async def rebuild_stock(session, kantor: str, cabang: str, *, log=print) -> dict
         sdoc = STOCK_DOCS[kind]
         h = await get_table(sdoc.table)
         hdr = (await session.execute(
-            select(h).where(h.c.id_kantor == kantor, h.c.id_cabang == cabang,
-                            h.c[sdoc.id_col] == doc_id)
+            select(h).where(h.c.id_kantor == kantor, h.c[sdoc.id_col] == doc_id)
         )).first()
         if hdr is None:
             continue

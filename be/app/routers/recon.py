@@ -70,7 +70,7 @@ async def recon_list(
         raise ApiLogicError("side must be 1 (penjualan) or 2 (pembelian)")
     kantor, cabang = ctx(user)
     inv = await get_table("transaction_invoice")
-    conds = [inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+    conds = [inv.c.id_kantor == kantor,
              inv.c.transaction_type == side, inv.c.status_data == 1,
              inv.c.status_otorisasi == 1]
     partners = await _partner_map(session, kantor, side)
@@ -143,7 +143,7 @@ async def recon_statement(
     res = await session.execute(
         select(inv.c.id_transaction_invoice, inv.c.transaction_invoice_date,
                inv.c.grand_total, inv.c.po_and_invoice_number).where(
-            inv.c.id_kantor == kantor, inv.c.id_cabang == cabang,
+            inv.c.id_kantor == kantor,
             inv.c.transaction_type == side, inv.c.status_data == 1,
             inv.c.status_otorisasi == 1,
             inv.c.id_customer_and_vendor == partner,
@@ -161,7 +161,7 @@ async def recon_statement(
     res = await session.execute(
         select(ap.c.id_advance_payment, ap.c.advance_payment_date,
                ap.c.grand_total, ap.c.deskripsi).where(
-            ap.c.id_kantor == kantor, ap.c.id_cabang == cabang,
+            ap.c.id_kantor == kantor,
             ap.c.transaction_type == side, ap.c.status_data == 1,
             ap.c.status_otorisasi == 1,
             ap.c.id_customer_and_vendor == partner,

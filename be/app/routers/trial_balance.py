@@ -36,6 +36,7 @@ from openpyxl import Workbook
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.company import company_name
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.posting import post_pairs, void_legs
@@ -122,7 +123,7 @@ async def _leg_sums(session, cabang: str, lo, hi, extra_conds=()) -> tuple[dict,
     """Sum of active leg nominals per account inside [lo..hi] (both optional),
     returned as (debits keyed by acc_debit, credits keyed by acc_credit)."""
     mt = await get_table("master_transaksi")
-    base = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1, *extra_conds]
+    base = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1, *extra_conds]
     if lo is not None:
         base.append(mt.c.tanggal_transaksi >= lo)
     if hi is not None:
@@ -196,7 +197,7 @@ async def build_trial_balance(
     )
     return {
         "meta": {
-            "id_kantor": kantor, "id_cabang": cabang,
+            "id_kantor": kantor, "company_name": await company_name(session, kantor),
             "from": lo.isoformat() if lo else None,
             "to": hi.isoformat() if hi else None,
         },
@@ -257,7 +258,7 @@ def _closing_cond(mt, year: int):
 async def _active_closing_legs(session, cabang: str, year: int) -> list:
     mt = await get_table("master_transaksi")
     return (await session.execute(
-        select(mt.c.no_package).where(mt.c.id_cabang == cabang, _closing_cond(mt, year))
+        select(mt.c.no_package).where(mt.c.id_kantor == kantor, _closing_cond(mt, year))
     )).fetchall()
 
 
@@ -363,7 +364,7 @@ async def closing_preview(
     legs = await _active_closing_legs(session, cabang, year)
     return {
         "meta": {
-            "id_kantor": kantor, "id_cabang": cabang, "year": year,
+            "id_kantor": kantor, "company_name": await company_name(session, kantor), "year": year,
             "from": dt.date(year, 1, 1).isoformat(),
             "to": dt.date(year, 12, 31).isoformat(),
         },

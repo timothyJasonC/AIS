@@ -17,10 +17,11 @@ Grid decoration aliases re-created from the legacy display SPs:
 Legacy quirk kept: /setup/terms has no DELETE (the setup_terms_delete SP never
 existed in this DB); rows are effectively removed by soft-deleting via SQL.
 """
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.company import create_company, list_companies
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.models import RefUmumDetil
@@ -62,8 +63,6 @@ async def _list(
     # filter soft-delete cuma boleh dipasang kalau kolomnya ada
     if "status_data" in tbl.c:
         conds.append(tbl.c.status_data == 1)
-    if not kantor_only and "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     if field2 == "AllAktif":
         if "status_aktif" in tbl.c:  # setup_terms/setup_taxes/... lack the column
             conds.append(tbl.c.status_aktif == 1)
@@ -186,7 +185,7 @@ def register_setup(
         if not ident:
             raise ApiLogicError(f"field '{id_col}' is required")
         await update_row(session, table, id_col, ident, values, user,
-                         cabang_scoped=not kantor_only, ident_col=ident_col)
+                         ident_col=ident_col)
         await commit_or_400(session)
         return envelope(id_register=str(ident))
 
@@ -198,7 +197,7 @@ def register_setup(
             session: AsyncSession = Depends(get_session),
         ):
             await soft_delete(session, table, id_col, row_id, user,
-                              cabang_scoped=not kantor_only)
+                              )
             await commit_or_400(session)
             return envelope(id_register=row_id)
 
@@ -210,12 +209,12 @@ def register_setup(
         session: AsyncSession = Depends(get_session),
     ):
         await set_authorized(session, table, id_col, row_id, user, int(body.get("status", 1)),
-                             cabang_scoped=not kantor_only)
+                             )
         await commit_or_400(session)
         return envelope(id_register=row_id)
 
     register_io(path, kind="setup", table=table, id_col=id_col, name_col=name_col,
-                list_cols=list_cols, required=required, cabang_scoped=not kantor_only)
+                list_cols=list_cols, required=required)
 
 
 async def pre_create(table: str, values: dict, kantor: str, session: AsyncSession) -> None:
@@ -268,6 +267,32 @@ async def _decorate(table: str, rows: list[dict], kantor: str, session: AsyncSes
     return rows
 
 
+# ---------- companies (multi-company management) ---------------------------
+# NB: the company SWITCH endpoint lives under /api/auth/company (login-only,
+# no module ACL — everyone needs the header switcher). These two are the
+# admin management side: browse all companies + create a new one. Creating
+# bootstraps the new kantor exactly like the startup seed does (period
+# windows, default COA, employee types) — see core/company.py.
+
+@router.get("/setup/companies")
+async def companies_list(user: dict = Depends(get_current_user),
+                         session: AsyncSession = Depends(get_session)):
+    return {"rows": await list_companies(session)}
+
+
+@router.post("/setup/companies")
+async def companies_create(body: dict = Body(...), user: dict = Depends(get_current_user),
+                           session: AsyncSession = Depends(get_session)):
+    """Admin-only: creating a company rewrites the global kantor table, not
+    just the caller's company row — keep it in admin hands (same guard as
+    Setup>Users)."""
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    kantor = await create_company(session, user, body)
+    await commit_or_400(session)
+    return envelope(id_register=kantor)
+
+
 # ---------- entity wiring ----------
 # list_cols = grid columns + decoration sources + edit-form prefill columns;
 # entities with no FE page (item-categories, working-areas, employees) keep
@@ -276,13 +301,6 @@ async def _decorate(table: str, rows: list[dict], kantor: str, session: AsyncSes
 # NB: kode cabang is system-assigned, never typed — the legacy SP
 # setup_kantor_create has no IDCabang param, it pulls the next code from the
 # ref_sys 'CBG' counter and zero-pads to 6 (id_cabang is varchar(6)).
-register_setup("/setup/branches", "setup_kantor", "id_cabang",
-               name_col="nama_kantor", kantor_only=True,
-               ref_code="CBG", id_width=6,
-               list_cols=("id_cabang", "id_cabang_induk", "nama_kantor", "alamat", "dati2",
-                          "kodepos", "id_negara", "npwp", "no_telp", "no_hp", "no_fax",
-                          "email", "nama_kepala_cabang", "tanggal_aktif", "tanggal_non_aktif",
-                          "status_aktif", "status_otorisasi"))
 register_setup("/setup/warehouses", "setup_warehouse", "id_warehouse",
                name_col="warehouse_name",
                list_cols=("id_warehouse", "warehouse_name", "warehouse_type", "address",

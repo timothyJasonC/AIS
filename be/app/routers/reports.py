@@ -9,14 +9,14 @@
 import datetime as dt
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import reports_export
 from ..core.access import load_levels
+from ..core.company import company_name
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.models import ItemOpeningBalance, RemakeUsers, view_all_transaksi
@@ -70,9 +70,8 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
     month_start = today.replace(day=1)
 
     async def count_of(t, *conds) -> int:
+        # company-level: id_cabang is a writer tag, never a filter (sesi 25)
         where = [t.c.id_kantor == kantor]
-        if "id_cabang" in t.c:  # kantor-level tables (setup_department/employee) lack it
-            where.append(t.c.id_cabang == cabang)
         return await session.scalar(select(func.count()).select_from(t).where(*where, *conds)) or 0
 
     def stat(label, value, href="", money=False):
@@ -80,7 +79,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
                 "href": href, "money": money}
 
     def scoped_docs(table, conds):
-        return (table.c.id_kantor == kantor, table.c.id_cabang == cabang,
+        return (table.c.id_kantor == kantor,
                 table.c.status_data == 1, *conds)
 
     sections: list[dict] = []
@@ -124,7 +123,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
         tiles = []
         for tname, label, href, extra in UNAPPROVED_DOCS[module]:
             t = await get_table(tname)
-            conds = [t.c.id_kantor == kantor, t.c.id_cabang == cabang,
+            conds = [t.c.id_kantor == kantor,
                      t.c.status_otorisasi == 0, t.c.status_data == 1]
             for col, val in extra:
                 conds.append(t.c[col] == val)
@@ -157,7 +156,6 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
         )
         .where(
             ItemOpeningBalance.id_kantor == kantor,
-            ItemOpeningBalance.id_cabang == cabang,
             ItemOpeningBalance.flag_data == 1,
         )
         .group_by(ItemOpeningBalance.id_item, ItemOpeningBalance.id_warehouse)
@@ -175,8 +173,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
                 & (ItemOpeningBalance.tanggal == latest.c.max_tgl),
             ).where(
                 ItemOpeningBalance.id_kantor == kantor,
-                ItemOpeningBalance.id_cabang == cabang,
-                ItemOpeningBalance.flag_data == 1,
+                    ItemOpeningBalance.flag_data == 1,
             )
         )
     ).one()
@@ -188,7 +185,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
 
     # ---- Jurnal & Pembayaran ----------------------------------------------------
     mt = await get_table("master_transaksi")
-    journal_ok = (mt.c.id_cabang == cabang, mt.c.status_transaksi == 1)
+    journal_ok = (mt.c.id_kantor == kantor, mt.c.status_transaksi == 1)
     journal_month = stat("Jurnal dibuat bulan ini", await session.scalar(
         select(func.count(func.distinct(mt.c.no_package))).where(
             *journal_ok, mt.c.tanggal_transaksi >= month_start, mt.c.tanggal_transaksi <= today)
@@ -225,7 +222,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
     asset_sums = (await session.execute(
         select(func.count(), func.coalesce(func.sum(fa.c.acquisition_value), 0),
                func.coalesce(func.sum(fa.c.book_value), 0)).where(
-            fa.c.id_kantor == kantor, fa.c.id_cabang == cabang, *assets_ok)
+            fa.c.id_kantor == kantor, *assets_ok)
     )).one()
     add("assets", "Aset Tetap", [
         stat("Aset aktif terotorisasi", asset_sums[0], "/assets"),
@@ -266,7 +263,7 @@ async def dashboard(user: dict = Depends(get_current_user), session: AsyncSessio
     if role == "admin":
         users_n = await session.scalar(
             select(func.count()).select_from(RemakeUsers)
-            .where(RemakeUsers.id_kantor == kantor, RemakeUsers.id_cabang == cabang)
+            .where(RemakeUsers.id_kantor == kantor)
         ) or 0
         master_stats.append(stat("Pengguna", users_n, "/setup/users"))
     add("masters", "Master Data", master_stats)
@@ -317,7 +314,7 @@ async def transactions(
 
     stmt = (
         select(view_all_transaksi)
-        .where(view_all_transaksi.c.id_cabang == user.get("id_cabang"))
+        .where(view_all_transaksi.c.id_kantor == user.get("id_kantor"))
         .order_by(  # newest journal on top
             view_all_transaksi.c.tanggal_transaksi.desc(),
             view_all_transaksi.c.no_dokumen.desc(),
@@ -368,6 +365,12 @@ class _Account:
     is_group: bool = False
     own: float = 0.0
     total: float = 0.0
+    # GL-style columns (adjustment 2026-11-21): raw movement inside the
+    # inquiry window (1 Jan s.d. tanggal) — Saldo stays the cumulative balance.
+    own_dr: float = 0.0
+    own_cr: float = 0.0
+    total_dr: float = 0.0
+    total_cr: float = 0.0
 
 
 async def _coa_accounts(session, kantor: str) -> list[_Account]:
@@ -399,9 +402,8 @@ async def _signed_balances(session, kantor: str, cabang: str, upto: dt.date) -> 
     """Balance (on the account's normal side) of every account for journal rows
     dated <= `upto`. Debits hit acc_debit, credits hit acc_credit."""
     mt = await get_table("master_transaksi")
-    base = [mt.c.status_transaksi == 1, mt.c.tanggal_transaksi <= upto]
-    if cabang:
-        base.append(mt.c.id_cabang == cabang)
+    base = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
+            mt.c.tanggal_transaksi <= upto]
     debits = dict(
         (
             await session.execute(
@@ -426,85 +428,118 @@ async def _signed_balances(session, kantor: str, cabang: str, upto: dt.date) -> 
     }
 
 
-def _apply_balances(accounts: list[_Account], signed: dict[str, float]) -> None:
+DEBIT_NORMAL_CLASSES = ("1", "5", "6")
+
+
+def _apply_balances(accounts: list[_Account], signed: dict[str, float],
+                    movement: tuple[dict[str, float], dict[str, float]] | None = None) -> None:
+    """signed = cumulative debit-minus-credit per account (Saldo column);
+    movement = (debits, credits) inside the inquiry window (Debit/Kredit cols)."""
     # report sign follows the ACCOUNT CLASS (Odoo behaviour), not the row's
     # normal_balance flag — so contra accounts (e.g. Accumulated Depreciation,
     # class 1 but credit-normal) display negative inside their section.
-    debit_normal_classes = ("1", "5", "6")
     by_no = {a.account_no: a for a in accounts}
+    dr, cr = movement or ({}, {})
     for a in accounts:
         s = signed.get(a.account_no, 0.0)
-        a.own = s if a.account_class in debit_normal_classes else -s
+        a.own = s if a.account_class in DEBIT_NORMAL_CLASSES else -s
         a.total = a.own
+        a.own_dr = float(dr.get(a.account_no, 0.0) or 0.0)
+        a.own_cr = float(cr.get(a.account_no, 0.0) or 0.0)
+        a.total_dr, a.total_cr = a.own_dr, a.own_cr
     # rollup parents = own postings + sum(children) (deepest children first)
     for a in sorted(accounts, key=lambda a: -a.level):
         p = by_no.get(a.parent)
         if p is not None:
             p.total += a.total
+            p.total_dr += a.total_dr
+            p.total_cr += a.total_cr
 
 
 def _section_rows(accounts: list[_Account], classes: tuple[str, ...]) -> list[dict]:
-    rows: list[dict] = []
-    for a in accounts:
+    # keep a row when IT or its subtree has a balance OR a window movement
+    # (an account can be fully flat at 31 Nov yet have moved YTD — the GL
+    # drill-down must be reachable from it, like the Odoo GL list view)
+    by_no = {a.account_no: a for a in accounts}
+    keep: set[str] = set()
+    for a in sorted(accounts, key=lambda a: -a.level):
         if a.account_class not in classes:
             continue
-        if a.total == 0 and not a.own:
-            # prune empty leaves AND groups whose subtree nets to zero
+        if (abs(a.total) > 0.005 or abs(a.total_dr) > 0.005 or abs(a.total_cr) > 0.005
+                or any(b.parent == a.account_no and b.account_no in keep for b in accounts
+                       if b.account_class in classes)):
+            keep.add(a.account_no)
+    rows: list[dict] = []
+    for a in accounts:
+        if a.account_class not in classes or a.account_no not in keep:
             continue
         rows.append({
             "account_no": a.account_no,
             "account_name": a.account_name,
             "level": a.level,
             "is_group": a.is_group,
+            "debit": round(a.total_dr, 2),
+            "credit": round(a.total_cr, 2),
             "balance": round(a.total, 2),
         })
     return rows
 
 
-def _shift_year(d: dt.date) -> dt.date:
-    try:
-        return d.replace(year=d.year - 1)
-    except ValueError:  # Feb 29
-        return d.replace(year=d.year - 1, day=28)
+async def _window_movement(session, kantor: str, cabang: str, lo: dt.date,
+                           hi: dt.date) -> tuple[dict[str, float], dict[str, float]]:
+    """Raw debit / credit totals per account for journal rows dated inside
+    [lo, hi] — the Debit/Kredit columns of the GL-style reports."""
+    mt = await get_table("master_transaksi")
+    base = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
+            mt.c.tanggal_transaksi >= lo, mt.c.tanggal_transaksi <= hi]
+    debits = {
+        str(acc): float(v or 0)
+        for acc, v in (await session.execute(
+            select(mt.c.acc_debit, func.coalesce(func.sum(mt.c.nominal), 0))
+            .where(*base, mt.c.acc_debit.isnot(None)).group_by(mt.c.acc_debit)
+        )).all()
+    }
+    credits = {
+        str(acc): float(v or 0)
+        for acc, v in (await session.execute(
+            select(mt.c.acc_credit, func.coalesce(func.sum(mt.c.nominal), 0))
+            .where(*base, mt.c.acc_credit.isnot(None)).group_by(mt.c.acc_credit)
+        )).all()
+    }
+    return debits, credits
 
 
-def _money(v) -> float:
-    return float(v) if isinstance(v, Decimal) else (v if isinstance(v, (int, float)) else 0.0)
 
 
-async def build_balance_sheet(
-    session: AsyncSession, kantor: str, cabang: str, anchor: dt.date, compare: str
-) -> dict:
-    """Pure report builder: same dict the JSON endpoint returns, given an
-    already-resolved scope (the /export endpoints reuse it for the files)."""
+async def build_balance_sheet(session: AsyncSession, kantor: str, cabang: str,
+                              anchor: dt.date) -> dict:
+    """GL-style neraca (adjustment 2026-11-21): the inquiry is one date —
+    data is taken from 1 Jan of the anchor year s.d. the anchor (Debit/Kredit
+    movement columns), while the Saldo column keeps the CUMULATIVE balance up
+    to the anchor (opening balances from OB journals dated before Jan 1 stay
+    in Saldo, otherwise the sheet wouldn't balance — the drill-down lines
+    endpoint shows that opening as the first line of every account).
+    Same dict the JSON endpoint + /export files use."""
     accounts = await _coa_accounts(session, kantor)
+    lo = dt.date(anchor.year, 1, 1)
     signed_now = await _signed_balances(session, kantor, cabang, anchor)
-    # opening = balance right before Jan 1 of the anchor year (Odoo shows that
-    # as the "previous period" column on the balance sheet)
-    opening_day = dt.date(anchor.year - 1, 12, 31)
-    signed_open_year = await _signed_balances(session, kantor, cabang, opening_day)
-    signed_prev = signed_open_year if compare != "none" else {}
+    movement = await _window_movement(session, kantor, cabang, lo, anchor)
 
-    def pnl_between(signed_a: dict[str, float], signed_b: dict[str, float]) -> float:
-        """Net P&L (revenue - cost - expense) between two debit-minus-credit
-        snapshots: every class 4/5/6 account contributes -(delta debit-credit)
-        to net income (revenue is a credit, costs/expenses are debits)."""
+    def pnl_between(signed_a: dict[str, float]) -> float:
+        """Net P&L (revenue - cost - expense) up to a debit-minus-credit
+        snapshot: every class 4/5/6 account contributes -(debit-credit)."""
         total = 0.0
         for a in accounts:
             if a.account_class not in ("4", "5", "6"):
                 continue
-            na = signed_a.get(a.account_no, 0.0) - signed_b.get(a.account_no, 0.0)
-            total += -na
+            total += -signed_a.get(a.account_no, 0.0)
         return round(total, 2)
 
     # cumulative unclosed P&L (the remake has no closing module, so retained
     # earnings never absorb it — same plug Odoo shows as "Unallocated Earnings")
-    pnl_year_now = pnl_between(signed_now, {})
-    pnl_year_prev = pnl_between(signed_open_year, {}) if compare != "none" else 0.0
+    pnl_now = pnl_between(signed_now)
 
-    _apply_balances(accounts, signed_prev)
-    prev_rows = {(r["account_no"]): r["balance"] for r in _section_rows(accounts, ("1", "2", "3"))}
-    _apply_balances(accounts, signed_now)
+    _apply_balances(accounts, signed_now, movement)
 
     sections = []
     for label, classes in (
@@ -514,45 +549,38 @@ async def build_balance_sheet(
     ):
         rows = _section_rows(accounts, classes)
         top = round(sum(r["balance"] for r in rows if r["level"] == 0), 2)
-        for r in rows:
-            if compare != "none":
-                r["prev_balance"] = prev_rows.get(r["account_no"], 0.0)
+        tdr = round(sum(r["debit"] for r in rows if r["level"] == 0), 2)
+        tcr = round(sum(r["credit"] for r in rows if r["level"] == 0), 2)
         if label == "MODAL":
             # Odoo-style plug: current-year earnings not yet closed to retained
             rows.append({
                 "account_no": "0000", "account_name": "Laba Tahun Berjalan (belum ditutup)",
                 "level": 0, "is_group": False,
-                "balance": pnl_year_now,
-                "prev_balance": pnl_year_prev if compare != "none" else None,
+                "debit": None, "credit": None,  # plug row — no own postings
+                "balance": pnl_now,
             })
-            top = round(top + pnl_year_now, 2)
+            top = round(top + pnl_now, 2)
         sections.append({
             "label": label,
             "rows": rows,
             "total": top,
-            "total_prev": (
-                round(sum(v for k, v in prev_rows.items()
-                          if any(a.account_no == k and a.level == 0 and a.account_class in classes
-                                 for a in accounts))
-                      + (pnl_year_prev if label == "MODAL" else 0.0), 2)
-                if compare != "none" else None
-            ),
+            "total_debit": tdr,
+            "total_credit": tcr,
         })
 
     equity_liab = sections[1]["total"] + sections[2]["total"]
     return {
         "meta": {
-            "id_kantor": kantor, "id_cabang": cabang,
+            "id_kantor": kantor,
+            "company_name": await company_name(session, kantor),
             "as_of": anchor.isoformat(),
-            "opening_as_of": opening_day.isoformat() if compare != "none" else None,
-            "compare": compare,
+            "window_from": lo.isoformat(),
         },
         "sections": sections,
         "totals": {
             "total_aset": round(sections[0]["total"], 2),
             "total_kewajiban_modal": round(equity_liab, 2),
             "balanced": abs(sections[0]["total"] - equity_liab) < 0.51,
-            "total_aset_prev": round(sections[0]["total_prev"], 2) if compare != "none" else None,
         },
     }
 
@@ -568,35 +596,34 @@ def _resolve_format(fmt: str) -> tuple[str, str, str]:
     raise HTTPException(status_code=422, detail=f"invalid format: {fmt!r} (use pdf or xlsx)")
 
 
+async def _anchor_or_today(raw: str, param: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(raw) if raw else dt.date.today()
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"invalid {param} (use yyyy-mm-dd)")
+
+
 @router.get("/balance-sheet")
 async def balance_sheet(
-    as_of: str = Query("", description="yyyy-mm-dd (default today)"),
-    compare: str = Query("year", description="'none' or 'year' (saldo 31 Des tahun sebelumnya)"),
+    as_of: str = Query("", description="yyyy-mm-dd (default today) — inquiry tunggal: data 1 Jan s.d. tanggal ini"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    try:
-        anchor = dt.date.fromisoformat(as_of) if as_of else dt.date.today()
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid as_of (use yyyy-mm-dd)")
-    return await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor, compare)
+    anchor = await _anchor_or_today(as_of, "as_of")
+    return await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor)
 
 
 @router.get("/balance-sheet/export")
 async def balance_sheet_export(
     as_of: str = Query("", description="yyyy-mm-dd (default today)"),
-    compare: str = Query("year", description="'none' or 'year' (saldo 31 Des tahun sebelumnya)"),
     format: str = Query(..., description="pdf | xlsx (alias: excel)"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    try:
-        anchor = dt.date.fromisoformat(as_of) if as_of else dt.date.today()
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid as_of (use yyyy-mm-dd)")
+    anchor = await _anchor_or_today(as_of, "as_of")
     ext, media_type, kind = _resolve_format(format)
 
-    data = await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor, compare)
+    data = await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor)
     content = reports_export.render_report("balance_sheet", data, kind)
     fname = f"neraca_{data['meta']['as_of']}.{ext}"
     return Response(
@@ -606,66 +633,151 @@ async def balance_sheet_export(
     )
 
 
-async def build_profit_loss(
-    session: AsyncSession, kantor: str, cabang: str, lo: dt.date, hi: dt.date, compare: str
-) -> dict:
-    """Pure report builder for the P&L, same dict shape as the JSON endpoint."""
+# ------------------------------------------------------------------ drill-down
+# Buku-besar per akun: baris jurnal akun tsb DALAM WINDOW inquiry (1 Jan s.d.
+# tanggal), dengan saldo berjalan yang SUDAH memperhitungkan saldo opening
+# sebelum window (baris "Saldo awal periode") — persis cara Odoo menampilkan
+# GL, dan membuat Saldo baris akun = saldo baris terakhir + tak ada jejak
+# tersembunyi. Ditempatkan di kedua prefix (balance-sheet / profit-loss) supaya
+# guard RBAC per-first-segment (core/access.py) ikut memetakan ke modul reports.
+
+async def _account_lines(session, kantor: str, cabang: str, account_no: str,
+                         hi: dt.date) -> dict:
     accounts = await _coa_accounts(session, kantor)
+    acct = {a.account_no: a for a in accounts}.get((account_no or "").strip())
+    if acct is None:
+        raise HTTPException(status_code=404, detail="akun tidak dikenal untuk kantor ini")
+    account = acct.account_no
+    lo = dt.date(hi.year, 1, 1)
+    opening_signed = (await _signed_balances(session, kantor, cabang,
+                                             lo - dt.timedelta(days=1))).get(account, 0.0)
+    mt = await get_table("master_transaksi")
+    conds = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
+             mt.c.tanggal_transaksi >= lo, mt.c.tanggal_transaksi <= hi,
+             or_(mt.c.acc_debit == account, mt.c.acc_credit == account)]
+    legs = (await session.execute(
+        select(mt).where(*conds).order_by(mt.c.tanggal_transaksi, mt.c.reg_no, mt.c.no_package)
+    )).all()
 
-    async def period_balances(end: dt.date) -> dict[str, float]:
-        return await _signed_balances(session, kantor, cabang, end)
+    # best-effort partner: jurnal dokumen menaruh no_dokumen = id dokumen asal;
+    # invoice & pembayaran menyimpan id partner di kolom yang sama.
+    docs = {str(r._mapping.no_dokumen or "").strip() for r in legs}
+    docs.discard("")
+    partners: dict[str, str] = {}
+    if docs:
+        ti = await get_table("transaction_invoice")
+        inv: dict[str, tuple[int, str]] = {
+            str(r.id_transaction_invoice): (int(r.transaction_type or 0),
+                                            str(r.id_customer_and_vendor or ""))
+            for r in (await session.execute(
+                select(ti.c.id_transaction_invoice, ti.c.transaction_type,
+                       ti.c.id_customer_and_vendor)
+                .where(ti.c.id_transaction_invoice.in_(docs))))
+        }
+        ap = await get_table("advance_payment")
+        for r in (await session.execute(
+                select(ap.c.id_advance_payment, ap.c.id_customer_and_vendor)
+                .where(ap.c.id_advance_payment.in_(docs)))):
+            inv.setdefault(str(r.id_advance_payment), (0, str(r.id_customer_and_vendor or "")))
+        pids = {p for _, p in inv.values() if p}
+        cust_map: dict[str, str] = {}
+        vend_map: dict[str, str] = {}
+        if pids:
+            cu = await get_table("customer")
+            for r in (await session.execute(
+                    select(cu.c.id_customer, cu.c.nama_customer).where(cu.c.id_customer.in_(pids)))):
+                cust_map[str(r.id_customer)] = str(r.nama_customer or "")
+            vd = await get_table("vendor")
+            for r in (await session.execute(
+                    select(vd.c.id_vendor, vd.c.nama_vendor).where(vd.c.id_vendor.in_(pids)))):
+                vend_map[str(r.id_vendor)] = str(r.nama_vendor or "")
+        # customer & vendor share the same 5-char id space — resolve per the
+        # invoice's own transaction_type, payment (type 0) falls back to either
+        for dok, (t, pid) in inv.items():
+            if not pid:
+                continue
+            name = vend_map.get(pid) if t == 2 else cust_map.get(pid)
+            partners[dok] = name or cust_map.get(pid) or vend_map.get(pid) or ""
 
-    # previous window of identical length ending right before `lo`
-    length = (hi - lo).days + 1
-    prev_hi = lo - dt.timedelta(days=1)
-    prev_lo = prev_hi - dt.timedelta(days=length - 1)
+    debit_normal = acct.account_class in DEBIT_NORMAL_CLASSES
+    disp = lambda s: round(s if debit_normal else -s, 2)
+    running = opening_signed
+    rows = []
+    for r in legs:
+        m = r._mapping
+        debit = float(m.nominal or 0) if str(m.acc_debit or "") == account else 0.0
+        credit = float(m.nominal or 0) if str(m.acc_credit or "") == account else 0.0
+        running += debit - credit
+        rows.append({
+            "tanggal_transaksi": m.tanggal_transaksi.isoformat() if m.tanggal_transaksi else "",
+            "kode_transaksi": str(m.kode_transaksi or ""),
+            "no_dokumen": str(m.no_dokumen or ""),
+            "keterangan": str(m.keterangan or ""),
+            "partner": partners.get(str(m.no_dokumen or "").strip(), ""),
+            "currency": "IDR",  # jurnal single-currency (sama seperti app lama)
+            "debit": round(debit, 2),
+            "credit": round(credit, 2),
+            "balance": disp(running),
+        })
+    return {
+        "account_no": account,
+        "account_name": acct.account_name,
+        "window_from": lo.isoformat(),
+        "window_to": hi.isoformat(),
+        "opening": disp(opening_signed),
+        "rows": rows,
+    }
 
-    acc_now_hi = await period_balances(hi)
-    acc_now_lo = await period_balances(lo - dt.timedelta(days=1))
-    acc_prev_hi = await period_balances(prev_hi) if compare != "none" else {}
-    acc_prev_lo = await period_balances(prev_lo - dt.timedelta(days=1)) if compare != "none" else {}
 
-    def diff(signed_a: dict[str, float], signed_b: dict[str, float]) -> dict[str, float]:
-        return {k: signed_a.get(k, 0.0) - signed_b.get(k, 0.0) for k in set(signed_a) | set(signed_b)}
+@router.get("/balance-sheet/lines")
+async def balance_sheet_lines(
+    account_no: str = Query(...),
+    as_of: str = Query("", description="yyyy-mm-dd (default today)"),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    hi = await _anchor_or_today(as_of, "as_of")
+    return await _account_lines(session, user.get("id_kantor"), user.get("id_cabang"),
+                                account_no, hi)
 
-    moved_now = diff(acc_now_hi, acc_now_lo)
-    moved_prev = diff(acc_prev_hi, acc_prev_lo) if compare != "none" else {}
 
-    def section(classes: tuple[str, ...], moved: dict[str, float]) -> tuple[list[dict], float]:
-        _apply_balances(accounts, moved)
+async def build_profit_loss(session: AsyncSession, kantor: str, cabang: str,
+                            hi: dt.date) -> dict:
+    """Laba rugi akumulasi tahun berjalan (adjustment 2026-11-21): inquiry
+    tunggal — window selalu 1 Jan s.d. tanggal yang dipilih. Sama seperti
+    neraca, baris akun menampilkan Debit/Kredit (mutasi window) + Saldo
+    (net-nya), dan bisa di-expand ke baris jurnal ala buku besar."""
+    accounts = await _coa_accounts(session, kantor)
+    lo = dt.date(hi.year, 1, 1)
+    dr, cr = await _window_movement(session, kantor, cabang, lo, hi)
+    signed_net = {k: dr.get(k, 0.0) - cr.get(k, 0.0) for k in set(dr) | set(cr)}
+
+    def section(classes: tuple[str, ...]) -> tuple[list[dict], float, float, float]:
+        _apply_balances(accounts, signed_net, (dr, cr))
         rows = _section_rows(accounts, classes)
-        return rows, round(sum(r["balance"] for r in rows if r["level"] == 0), 2)
+        return (rows,
+                round(sum(r["balance"] for r in rows if r["level"] == 0), 2),
+                round(sum(r["debit"] for r in rows if r["level"] == 0), 2),
+                round(sum(r["credit"] for r in rows if r["level"] == 0), 2))
 
-    rev_rows, rev_total = section(("4",), moved_now)
-    hpp_rows, hpp_total = section(("5",), moved_now)
-    opex_rows, opex_total = section(("6",), moved_now)
-    if compare != "none":
-        prev_rev = section(("4",), moved_prev)[1]
-        prev_hpp = section(("5",), moved_prev)[1]
-        prev_opex = section(("6",), moved_prev)[1]
-        # prev per-row for display
-        for rowspec, classes in ((rev_rows, ("4",)), (hpp_rows, ("5",)), (opex_rows, ("6",))):
-            prev_map = {r["account_no"]: r["balance"] for r in _section_rows_after(accounts, classes, moved_prev)}
-            for r in rowspec:
-                r["prev_balance"] = prev_map.get(r["account_no"], 0.0)
-        prev_summary = {"revenue": prev_rev, "hpp": prev_hpp, "opex": prev_opex,
-                        "gross": round(prev_rev - prev_hpp, 2),
-                        "net": round(prev_rev - prev_hpp - prev_opex, 2)}
-    else:
-        prev_summary = None
+    rev_rows, rev_total, rev_dr, rev_cr = section(("4",))
+    hpp_rows, hpp_total, hpp_dr, hpp_cr = section(("5",))
+    opex_rows, opex_total, opex_dr, opex_cr = section(("6",))
 
     return {
         "meta": {
-            "id_kantor": kantor, "id_cabang": cabang,
+            "id_kantor": kantor,
+            "company_name": await company_name(session, kantor),
             "from": lo.isoformat(), "to": hi.isoformat(),
-            "compare": compare,
-            "prev_from": prev_lo.isoformat() if compare != "none" else None,
-            "prev_to": prev_hi.isoformat() if compare != "none" else None,
+            "window_from": lo.isoformat(),
         },
         "sections": [
-            {"label": "PENDAPATAN", "rows": rev_rows, "total": rev_total},
-            {"label": "HARGA POKOK PENJUALAN", "rows": hpp_rows, "total": hpp_total},
-            {"label": "BEBAN", "rows": opex_rows, "total": opex_total},
+            {"label": "PENDAPATAN", "rows": rev_rows, "total": rev_total,
+             "total_debit": rev_dr, "total_credit": rev_cr},
+            {"label": "HARGA POKOK PENJUALAN", "rows": hpp_rows, "total": hpp_total,
+             "total_debit": hpp_dr, "total_credit": hpp_cr},
+            {"label": "BEBAN", "rows": opex_rows, "total": opex_total,
+             "total_debit": opex_dr, "total_credit": opex_cr},
         ],
         "summary": {
             "revenue": rev_total,
@@ -674,55 +786,43 @@ async def build_profit_loss(
             "opex": opex_total,
             "net_profit": round(rev_total - hpp_total - opex_total, 2),
         },
-        "prev_summary": prev_summary,
     }
-
-
-def _section_rows_after(accounts: list[_Account], classes: tuple[str, ...],
-                        moved: dict[str, float]) -> list[dict]:
-    _apply_balances(accounts, moved)
-    return _section_rows(accounts, classes)
 
 
 @router.get("/profit-loss")
 async def profit_loss(
-    date_from: str = Query("", alias="from", description="yyyy-mm-dd (default: 1st of current month)"),
-    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default: today)"),
-    compare: str = Query("previous", description="'none' or 'previous' (periode sebelumnya dgn panjang sama)"),
+    date_to: str = Query("", alias="to",
+                         description="yyyy-mm-dd (default today) — inquiry tunggal: data 1 Jan s.d. tanggal ini"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    today = dt.date.today()
-    try:
-        lo = dt.date.fromisoformat(date_from) if date_from else today.replace(day=1)
-        hi = dt.date.fromisoformat(date_to) if date_to else today
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid from/to (use yyyy-mm-dd)")
-    if lo > hi:
-        raise HTTPException(status_code=422, detail="'from' must be <= 'to'")
-    return await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), lo, hi, compare)
+    hi = await _anchor_or_today(date_to, "to")
+    return await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), hi)
+
+
+@router.get("/profit-loss/lines")
+async def profit_loss_lines(
+    account_no: str = Query(...),
+    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default today)"),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    hi = await _anchor_or_today(date_to, "to")
+    return await _account_lines(session, user.get("id_kantor"), user.get("id_cabang"),
+                                account_no, hi)
 
 
 @router.get("/profit-loss/export")
 async def profit_loss_export(
-    date_from: str = Query("", alias="from", description="yyyy-mm-dd (default: 1st of current month)"),
-    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default: today)"),
-    compare: str = Query("previous", description="'none' or 'previous' (periode sebelumnya dgn panjang sama)"),
+    date_to: str = Query("", alias="to", description="yyyy-mm-dd (default today)"),
     format: str = Query(..., description="pdf | xlsx (alias: excel)"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    today = dt.date.today()
-    try:
-        lo = dt.date.fromisoformat(date_from) if date_from else today.replace(day=1)
-        hi = dt.date.fromisoformat(date_to) if date_to else today
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid from/to (use yyyy-mm-dd)")
-    if lo > hi:
-        raise HTTPException(status_code=422, detail="'from' must be <= 'to'")
+    hi = await _anchor_or_today(date_to, "to")
     ext, media_type, kind = _resolve_format(format)
 
-    data = await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), lo, hi, compare)
+    data = await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), hi)
     content = reports_export.render_report("profit_loss", data, kind)
     fname = f"laba_rugi_{data['meta']['from']}_{data['meta']['to']}.{ext}"
     return Response(
@@ -755,7 +855,7 @@ async def _analytic_side(session, kantor: str, cabang: str, lo: dt.date, hi: dt.
                          extra_where: tuple = ()) -> dict[str, float]:
     """Sum one money column per analytic account for one document side."""
     tbl = await get_table(header)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c[date_col] >= lo, tbl.c[date_col] <= hi,
              tbl.c.status_otorisasi == 1, tbl.c.status_data == 1, *extra_where]
     out: dict[str, float] = {}
@@ -768,7 +868,6 @@ async def _analytic_side(session, kantor: str, cabang: str, lo: dt.date, hi: dt.
         # (verified on the exact SA in use) — without it detail rows fan out
         # across every matching header and every sum doubles.
         djoin = and_(d.c.id_kantor == tbl.c.id_kantor,
-                     d.c.id_cabang == tbl.c.id_cabang,
                      d.c[id_col] == tbl.c[id_col])
         res = await session.execute(
             select(d.c.id_analytic_account,
@@ -822,7 +921,8 @@ async def build_analytic_report(session, kantor: str, cabang: str,
         "variance": round(sum(r["variance"] for r in rows), 2),
     }
     return {
-        "meta": {"id_kantor": kantor, "id_cabang": cabang,
+        "meta": {"id_kantor": kantor,
+                 "company_name": await company_name(session, kantor),
                  "from": lo.isoformat(), "to": hi.isoformat()},
         "rows": rows,
         "totals": totals,

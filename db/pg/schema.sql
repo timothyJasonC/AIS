@@ -662,6 +662,7 @@ CREATE TABLE IF NOT EXISTS "gl_saldo_eom" (
 
 -- history_aba
 CREATE TABLE IF NOT EXISTS "history_aba" (
+  "id_kantor" varchar(8) NOT NULL,
   "id_cabang" varchar(6) NOT NULL,
   "flag_status" integer DEFAULT 0,
   "userid" varchar(10) NOT NULL,
@@ -699,11 +700,12 @@ CREATE TABLE IF NOT EXISTS "history_aba" (
   "update_user" varchar(50) DEFAULT NULL,
   "delete_date" timestamp DEFAULT NULL,
   "delete_user" varchar(50) DEFAULT NULL,
-  PRIMARY KEY ("id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
+  PRIMARY KEY ("id_kantor", "id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
 );
 
 -- history_asset
 CREATE TABLE IF NOT EXISTS "history_asset" (
+  "id_kantor" varchar(8) NOT NULL,
   "id_cabang" varchar(6) NOT NULL,
   "flag_status" integer DEFAULT 0,
   "userid" varchar(10) NOT NULL,
@@ -741,11 +743,12 @@ CREATE TABLE IF NOT EXISTS "history_asset" (
   "update_user" varchar(50) DEFAULT NULL,
   "delete_date" timestamp DEFAULT NULL,
   "delete_user" varchar(50) DEFAULT NULL,
-  PRIMARY KEY ("id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
+  PRIMARY KEY ("id_kantor", "id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
 );
 
 -- history_gl
 CREATE TABLE IF NOT EXISTS "history_gl" (
+  "id_kantor" varchar(8) NOT NULL,
   "id_cabang" varchar(6) NOT NULL,
   "flag_status" integer DEFAULT 0,
   "userid" varchar(10) NOT NULL,
@@ -783,11 +786,12 @@ CREATE TABLE IF NOT EXISTS "history_gl" (
   "update_user" varchar(50) DEFAULT NULL,
   "delete_date" timestamp DEFAULT NULL,
   "delete_user" varchar(50) DEFAULT NULL,
-  PRIMARY KEY ("id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
+  PRIMARY KEY ("id_kantor", "id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
 );
 
 -- history_item
 CREATE TABLE IF NOT EXISTS "history_item" (
+  "id_kantor" varchar(8) NOT NULL,
   "id_cabang" varchar(6) NOT NULL,
   "flag_status" integer DEFAULT 0,
   "userid" varchar(10) NOT NULL,
@@ -825,7 +829,7 @@ CREATE TABLE IF NOT EXISTS "history_item" (
   "update_user" varchar(50) DEFAULT NULL,
   "delete_date" timestamp DEFAULT NULL,
   "delete_user" varchar(50) DEFAULT NULL,
-  PRIMARY KEY ("id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
+  PRIMARY KEY ("id_kantor", "id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
 );
 
 -- item
@@ -1208,6 +1212,7 @@ CREATE TABLE IF NOT EXISTS "lnk_user_role_action" (
 
 -- master_transaksi
 CREATE TABLE IF NOT EXISTS "master_transaksi" (
+  "id_kantor" varchar(8) NOT NULL,
   "id_cabang" varchar(6) NOT NULL,
   "flag_status" integer DEFAULT 0,
   "userid" varchar(10) NOT NULL,
@@ -1245,7 +1250,7 @@ CREATE TABLE IF NOT EXISTS "master_transaksi" (
   "update_user" varchar(50) DEFAULT NULL,
   "delete_date" timestamp DEFAULT NULL,
   "delete_user" varchar(50) DEFAULT NULL,
-  PRIMARY KEY ("id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
+  PRIMARY KEY ("id_kantor", "id_cabang", "userid", "tanggal_transaksi", "reg_no", "no_package", "kode_transaksi")
 );
 
 -- material_in_used
@@ -3538,7 +3543,7 @@ CREATE OR REPLACE VIEW "view_all_transaksi" AS SELECT trx.*,
 			coalesce(nominal,0)*-1
 		END AS nominal_transaksi
 	FROM master_transaksi trx
-	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no 
+	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no AND sgm.id_kantor = trx.id_kantor 
 	WHERE trx.status_transaksi =1 
 	UNION ALL
 	SELECT trx.*,
@@ -3550,7 +3555,7 @@ CREATE OR REPLACE VIEW "view_all_transaksi" AS SELECT trx.*,
 			coalesce(nominal,0)
 		END AS nominal_transaksi
 	FROM master_transaksi trx
-	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no 
+	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no AND sgm.id_kantor = trx.id_kantor 
 	WHERE trx.status_transaksi =1 
 	UNION ALL  
 	SELECT trx.*,
@@ -3562,7 +3567,7 @@ CREATE OR REPLACE VIEW "view_all_transaksi" AS SELECT trx.*,
 			coalesce(nominal,0)*-1
 		END AS nominal_transaksi
 	FROM history_gl trx
-	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no 
+	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no AND sgm.id_kantor = trx.id_kantor 
 	WHERE trx.status_transaksi =1 
 	UNION ALL
 	SELECT trx.*,
@@ -3574,7 +3579,7 @@ CREATE OR REPLACE VIEW "view_all_transaksi" AS SELECT trx.*,
 			coalesce(nominal,0)
 		END AS nominal_transaksi
 	FROM history_gl trx
-	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no 
+	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no AND sgm.id_kantor = trx.id_kantor 
 	WHERE trx.status_transaksi =1 ;
 DROP VIEW IF EXISTS "view_item";
 CREATE OR REPLACE VIEW "view_item" AS with recursive item_hierarchy as (

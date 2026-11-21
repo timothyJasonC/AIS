@@ -352,6 +352,15 @@ export function DatePicker({
   });
   const rootRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Panel is wider than the trigger on purpose (Odoo behaviour — the month
+  // grid shouldn't be squeezed to the field's width). It anchors left-0 /
+  // top-full by default, but flips to right-0 near the right viewport edge
+  // and opens upward near the bottom edge, so it is never clipped (the
+  // 2026-11-21 complaint: calendar cut off at the screen edge).
+  const [place, setPlace] = useState<{ side: "left" | "right"; up: boolean }>({
+    side: "left",
+    up: false,
+  });
 
   // Re-center the panel when the form prefill changes the value from outside
   useEffect(() => {
@@ -364,6 +373,16 @@ export function DatePicker({
     if (closeTimer.current) clearTimeout(closeTimer.current);
     const p = parseISODate(value ?? "");
     if (p) setView({ y: p.y, m: p.m });
+    const el = rootRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const PANEL_W = 330, PANEL_H = 330, EDGE = 8;
+      const overflowsRight = r.right + PANEL_W > window.innerWidth - EDGE;
+      const fitsLeft = r.left - PANEL_W >= EDGE;
+      const up =
+        r.bottom + PANEL_H > window.innerHeight - EDGE && r.top - PANEL_H >= EDGE;
+      setPlace({ side: overflowsRight && fitsLeft ? "right" : "left", up });
+    }
     setMounted(true);
     setOpen(true);
     requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true)));
@@ -449,8 +468,14 @@ export function DatePicker({
 
       {mounted && (
         <div
-          className={`absolute left-0 top-full z-[70] mt-1 min-w-full overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg transition duration-150 ease-out ${
-            visible ? "translate-y-0 scale-100 opacity-100" : "-translate-y-1 scale-95 opacity-0"
+          className={`absolute z-[70] w-max min-w-full overflow-hidden rounded-lg border border-slate-200 bg-white px-1 py-1 shadow-lg transition duration-150 ease-out ${
+            place.side === "right" ? "right-0" : "left-0"
+          } ${place.up ? "bottom-full mb-1" : "top-full mt-1"} ${
+            visible
+              ? "translate-y-0 scale-100 opacity-100"
+              : place.up
+                ? "translate-y-1 scale-95 opacity-0"
+                : "-translate-y-1 scale-95 opacity-0"
           }`}
         >
           <div className="flex items-center justify-between px-1.5 pb-1">
@@ -500,7 +525,7 @@ export function DatePicker({
                   type="button"
                   disabled={out}
                   onClick={() => pick(iso)}
-                  className={`m-0.5 flex h-8 w-9 items-center justify-center rounded-md text-sm transition-colors ${tone} ${
+                  className={`m-0.5 flex h-8 w-10 items-center justify-center rounded-md text-sm transition-colors ${tone} ${
                     isToday && !sel ? "ring-1 ring-brand-500" : ""
                   }`}
                 >

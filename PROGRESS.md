@@ -1,8 +1,17 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-18 (sesi 22: **Analytic Account procurement** — master
+> Status terakhir: 2026-11-22 sesi 26 (lihat blok sesi 26: **logika branch/cabang
+> DIHAPUS TOTAL** — journal tables ikut id_kantor, view_all_transaksi di-fix,
+> jurnal + laporan beneran kepisah per company). Sebelumnya 2026-11-22 sesi 25
+> (lihat blok sesi 25: **multi-company** —
+> switcher company di header ala Odoo, create company + bootstrap, nama
+> company di laporan tidak lagi hardcode). Sebelumnya 2026-11-21 sesi 24 (lihat blok sesi 24: edit inline di
+> halaman record + Stok Saat Ini editable → auto Item Adjustment). Sesi 23: **5 adjustment** — jurnal hanya reverse
+> (delete ditutup), Neraca & Laba Rugi gaya buku besar + inquiry akumulasi 1 Jan,
+> service/non-inventory keluar dari gudang, Stok Awal + show stock di form item;
+> lihat blok sesi 23). Sebelumnya sesi 22: Analytic Account procurement — master
 > analytic_account + tag per baris PO/Purchase Invoice + other fees, laporan
-> Commitment vs Aktual + export PDF/xlsx; lihat blok sesi 22. Sebelumnya sesi 20:
+> Commitment vs Aktual + export PDF/xlsx. Sebelumnya sesi 20:
 > mutasi stok core/stock.py + halaman Stok Sekarang; sesi 19: fix GL account edit
 > & import/export).
 > Sebelumnya sesi 17: chain-copy baris invoice dari SO/DO & PO/RI bener — baris DO/RI
@@ -11,7 +20,201 @@
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-18 sesi 22
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-22 sesi 26
+
+**LOGIKA BRANCH/CABANG DIHAPUS TOTAL → jurnal + laporan kepisah per company
+(permintaan user: "semua logic branch hapus aja, kita mainnya udah pake company,
+logic branch pindah ke company, biar journal dan reporting beneran kepisah").**
+
+1. **Temuan inti: GL journal gak punya `id_kantor` sama sekali.** 5 tabel
+   jurnal — `master_transaksi, history_aba, history_asset, history_gl,
+   history_item` — di-scope HANYA oleh `id_cabang`. Selama sesi 25 "pindah
+   company" cuma nutup master/pelaporan; jurnal lama lintas company sebenernya
+   ketumpuk di cabang yang sama.
+2. **Migrasi idempoten tiap boot — `core/seed.py::_migrate_journal_kantor`**:
+   per tabel 5 itu → `ADD COLUMN IF NOT EXISTS id_kantor VARCHAR(8)` →
+   backfill (company owner cabang tsb: `min(id_kantor)` dari setup_kantor
+   aktif; sisa → `settings.default_id_kantor` via `text()` bound — NB:
+   `exec_driver_sql` asyncpg gak nge-rewrite `:name`) → `SET NOT NULL` →
+   swap PK jadi **(id_kantor, id_cabang, userid, tanggal_transaksi, reg_no,
+   no_package, kode_transaksi)** (guard cek pg_index biar gak swap ulang tiap
+   boot). Data lama semua ada di cabang 000001 → ke-backfill ke 02040001,
+   NOL re-tag manual.
+3. **Bug fan-out `view_all_transaksi` ikut ketutup**: view nge-join
+   `setup_gl_master` cuma by `account_no` — kode COA sama beda company bisa
+   saling nangkep (journal legs bisa dobel/nempel company lain). Sekarang tiap
+   join +`AND sgm.id_kantor = trx.id_kantor`; view DROP+CREATE tiap boot dari
+   konstanta `_VIEW_ALL_TRANSAKSI` biar definisi gak bisa drift.
+4. **Semua scoping cabang → kantor.** Filter/join `id_cabang == cabang`
+   DIHAPUS dari: service.py (list/update/soft-delete/authorize/list-details),
+   journal.py (18 filter + 3 insert kirim id_kantor), posting.py (insert mt
+   + counter no_register per kantor + void_legs), doc_crud.py, reports.py
+   (tiles dashboard + GL), trial_balance.py, cashbook.py, stock.py (lookup
+   item/dokumen), payments, recon, assets, inventory, budget, dayoff,
+   item_grouping, masters, io.py. `ctx()` TETAP ngembaliin (kantor, cabang)
+   tapi cabang **nggak pernah jadi filter** — dia cuma *write-tag* baris lama
+   (PK masih nyimpen dia) dan sengaja TETAP dipakai sbg pair-key ledger stok
+   (`item_saldo`, `qty_item_by_warehouse`, `item_history`, carry OB) karena
+   PK tabel-tabel itu emang begitu; yang penting lookup-nya kantor-only.
+5. **Setup/FE**: CRUD cabang yang sesi 25 tempel di bawah tabel Company
+   **dihapus total** — halaman Company tinggal list+create+Pindah doang;
+   route `/setup/branches` + registrasi BE dihapus (→404); `list_companies`
+   gak ngirim hitungan cabang lagi. `meta.company_name` ikut ditambah di
+   cashbook & neraca-saldo (sebelumnya cuma neraca/LR/analytic).
+6. **Uji curl E2E (2026-11-22)**: bikin 2 company uji (02040002 "Company wow",
+   02040003 "PT E2E DUA") + item + Item OB + jurnal manual MJE-00001 di
+   dalemnya → GET /journal di 02040002 = **cuma 1 dokumen**; neraca/tb/stok
+   02040002 murni miliknya (Kas 5jt, ITEM E2E DUA qty 7); 02040001 gak
+   keganggu (tetap 36 jurnal, stok 2 item, tanpa ITEM E2E nyelip); switch ke
+   company yang udah dihapus → pesan "company 02040002 not found"; detail
+   entry via PK baru OK (JIV-00002). Verifikasi DB: kelima tabel jurnal
+   id_kantor NOT NULL + masuk PK, backfill nol NULL. SEMUA artefak uji dihapus
+   via SQL (65 baris data + 2 setup_kantor) — DB balik 1 company. `import
+   app.main` oke di container, `tsc --noEmit` bersih (sisa artifacts .next
+   basi route branches dibersihin), halaman companies 200 / branches 404.
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-22 sesi 25
+
+**MULTI-COMPANY ala ODOO + fix nama company di laporan (permintaan user).**
+
+1. **Desain: company = `id_kantor`; company AKTIF = klaim JWT.** Semua query
+   service layer sudah di-scope `id_kantor`/`id_cabang` dari token dan
+   `insert_row` default-kan `id_kantor` dari token juga — jadi "pindah
+   company" = re-issue JWT, NOL perubahan query; semua model otomatis ikut
+   company aktif (list, form default, laporan, import/export).
+2. **BE `core/company.py` baru**: `company_name` (nama = nama_kantor cabang
+   head/id_cabang terkecil), `list_companies` (per id_kantor + jumlah cabang
+   + status), `resolve_cabang` (cabang user dipakai kalau ada di company
+   tujuan, selain itu head), `create_company` (kode kantor auto = max+1 pad
+   8 → 02040002 dst, cabang head 000001, lalu bootstrap SAMA kayak startup
+   seed: periode EOM/EOD/EOY + COA default + employee types — counter ref_sys
+   sudah self-create per kantor). auth: login & `/auth/me` kini kirim
+   `nama_kantor`; `GET /auth/companies` (list utk switcher, login-only);
+   `POST /auth/company` = switch (valid company exist → token baru). setup:
+   `GET/POST /setup/companies` (create ADMIN-only, modul setup). Bugfix:
+   `POST /auth/users` default-kan kantor/cabang = company SI PEMBUAT (bukan
+   config default).
+3. **Nama company di laporan (dulu hardcode "PT Median Sejahtera"!).**
+   `reports_export.COMPANY` DIHAPUS; build_balance_sheet/build_profit_loss/
+   build_analytic_report kini isi `meta.company_name` (resolve setup_kantor
+   dr token) → PDF header+footer+author, XLSX A1, analytic ikut bener. FE
+   `report.tsx` pakai `user.nama_kantor` (localStorage di-refresh dr
+   /auth/me di AppLayout). Nama "PT MEDIAN SEJAHTERA edan" hasil rename user
+   sekarang muncul di mana-mana.
+4. **FE**: header desktop baru (h-14 putih, kanan-atas) + `CompanySwitcher`
+   dropdown ala Odoo (juga di top-bar mobile) — `switchCompany()` = POST
+   /auth/company → setSession → `window.location.reload()` (flush semua
+   halaman). Halaman baru `Setup > Company` (list semua company + create
+   dialog + tombol Pindah). Menu sidebar **"Branch / Kantor" DIHAPUS**
+   (permintaan user 2026-11-22, ngerasa dobel): CRUD cabang
+   (`EntityCrudPage /setup/branches`, config lama dipindah apa adanya) kini
+   **embedded di bawah tabel company** di halaman Company — cabang cuma utk
+   company AKTIF, route /setup/branches lama dihapus (404). Company (
+   id_kantor, buku terpisah) vs Cabang (id_cabang dlm satu company, scoping
+   dokumen/jurnal juga by cabang) TETAP beda konsep — yang digabung cuma
+   menunya.
+5. **Uji curl E2E**: create "PT Company Dua Test" → 02040002; switch → items
+   kosong (isolasi oke, cabang resolved 000001); balance-sheet meta
+   company_name bener; export xlsx A1 & PDF footer/author = "PT Company Dua
+   Test"; user baru di company 2 ke-default 02040002; switch ke kode bogus →
+   400 "company 99999999 not found". FE build bersih. SEMUA artefak uji
+   (company 02040002 + user ztest_kantor2) DIHAPUS via SQL — DB balik 1
+   company. CATATAN: switcher terbuka utk SEMUA user login (belum ada ACL
+   per-company di remake_access — kalau perlu "user X cuma company Y", itu
+   lapisan berikutnya).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-21 sesi 23
+
+**5 ADJUSTMENT (permintaan user 2026-11-21: jurnal tak bisa dihapus; Neraca/LR
+ala buku besar; inquiry akumulasi; service/non-inventory keluar dari gudang;
+stok di form item).**
+
+1. **JURNAL TIDAK BISA DIHAPUS, hanya Reverse.** FE `journal/page.tsx`: tombol
+   trash (list + EntryDetail) dihapus; masuk subtitle halaman. BE
+   `journal_delete` KINI menolak apa pun selain paket `RVL-*` (undo reverse —
+   jurnal asli status 2 → 1). Button "Batalkan Reversal" (Undo2) muncul di
+   EntryDetail saat entri yang dibuka adalah RVL. Uji: DELETE MJE → 400 dgn
+   pesan; reverse MJE-00048 → RVL-00001; DELETE RVL → jurnal balik status 1.
+2. **NERACA & LABA RUGI = gaya BUKU BESAR (screenshot user).** Bukan menu baru
+   — halaman yang sama di-rombak: `GLTable` baru di `fe/components/report.tsx`
+   (kolom Perkiraan|Tanggal|Partner|Mata Uang|Debit|Kredit|Saldo; baris akun
+   chevron — akun induk buka anak, akun rincian expand BARIS JURNAL lazy-load;
+   saldo jalan merah kalau negatif; baris "Saldo awal sebelum <window>" duluan).
+   `AccountTable`/`ReportRow` lama DIHAPUS. Endpoint drill-down baru
+   `GET /balance-sheet/lines` & `/profit-loss/lines` (`_account_lines`:
+   window 1 Jan–tanggal, opening = saldo sebelum window, partner resolve
+   invoice JINV/PINV + JPAY via id_customer_and_vendor, currency "IDR").
+   Guard RBAC ikut prefix lama (reports) — access.py gak berubah.
+3. **Inquiry AKUMULASI sejak awal periode.** Dua laporan kini satu tanggal
+   saja: `as_of` (neraca) / `to` (laba rugi), default today; window otomatis
+   1 Januari tahun tanggal tsb. Kolom Debit/Kredit = mutasi window
+   (`_window_movement`), Saldo = TETAP kumulatif penuh s/d tanggal (neraca
+   tet seimbang — opening OB 31 Des masuk Saldo + baris "Saldo awal").
+   compare/prev/total_prev DIHAPUS dari endpoint; FE buang dropdown
+   Perbandingan; export PDF/xlsx 4 kolom baru (Debit|Kredit|Saldo),
+   `_show_prev`/`_row_prev`/`_shift_year` mati. Plug "Laba Tahun Berjalan"
+   tetap (debit/credit null → "-" di file). Pruning baris: saldo ATAU mutasi.
+4. **Service & Non-Inventory TIDAK masuk gudang.** `core/stock.py`:
+   `NON_STOCK_TYPES={"2","3","4"}` (ref 00015) — `_build_movements` skip item
+   tipe itu (NULL/kosong tet stockable, sama kyot demo/legacy), `rebuild_stock`
+   skip OB row-nya. Ini fix error "stok tidak cukup" waktu jual jasa (DO
+   authorize). Uji: DO 1 baris service (00005, tipe 3) + 1 inventory →
+   authorize OK, "Mutasi stok dicatat: 1 baris", qty_item_by_warehouse cuma
+   baris item inventory.
+5. **Form Item: Stok Awal + show stock ala Odoo.** `register_master` hook baru
+   `after_create(session,user,values,body)`; item: key `StokAwal` (create only,
+   PUT diabaikan) → apply_movements D + insert item_opening_balance (status_trx
+   NOT NULL! isi status_trx/otorisasi=1; ORDER: movement DULU baru OB row,
+   kalau tidak `_carry()` seed dobel — ketahuan pas uji: end_balance 90 vs
+   current 40, udah dibenerin + rebuild). StokAwal item non-stok → 400.
+   `list_cols` item +current_qty/current_price/current_total; FE: kolom Stok
+   di grid, FieldDef baru `showIf:{field,in}` (crud.tsx), field StokSaatIni
+   (readOnly, dataKey current_qty) + StokAwal muncul saat Tipe=Inventory Part;
+   section "Stok Sekarang" di halaman detail item.
+   ⚠ DB dev sekarang isinya 3 item doang (bukan demo penuh) — recalc_stock
+   di-run ulang saat bersih-bersih data uji: openings=0 documents=5,
+   warning item 00001 CENTRE -3 (dok consume tanpa OB, gap lama — bukan
+   kerusakan sesi ini).
+
+BONUS (keluhan user pasca-deploy): panel kalender `DatePicker` (ui.tsx) selalu
+`left-0 top-full` + ngikut lebar field → kepotong di ujung kanan layar. Kini
+ukur rect trigger saat buka: flip ke `right-0` kalau overflow kanan, buka ke
+ATAS (`bottom-full`) kalau overflow bawah; panel `w-max` (lebar konten, TIDAK
+lagi dipaksa selebar field/label), sel tanggal w-9→w-10. tsc bersih, fe image
+di-rebuild & up -d.
+
+curl E2E: balance-sheet/lines 1103 (opening 647M + 4 baris → balance row akun
+exak), PL akumulasi 1 Jan–today, export xlsx 4 kolom kebaca openpyxl + pdf
+%PDF, dashboard 200, tsc bersih, `docker compose build fe` sukses (FE perlu
+rebuild image — container fe lama masih jalan sebelum rebuild; BE hot-reload).
+Klik-uji browser user BELUM (neraca expand, form item StokAwal).
+
+## ⚠️ TITIK RESUME — update 2026-11-21 sesi 24 (lanjutan sesi 23)
+
+**Edit inline di halaman record master + Stok Saat Ini editable (keluhan user).**
+
+1. **Edit di slug page, bukan wizard list.** Pencil di EntityCrudPage dgn
+   `detailBase` kini LINK ke `{slug}?edit=1` (crud.tsx; deep-link `?edit=<id>`
+   di list DIHAPUS). RecordDetail dpt prop `formFields`+`table`: tombol Edit
+   tuker sections → FormRenderer inline, PUT lalu reload; level RBAC >=2.
+   Definisian form di-share via `app/(app)/{items,customers,vendors}/fields.ts`
+   (satu sumber utk dialog Tambah & edit inline). Item/Customer/Vendor ikut
+   semua (share komponen). Entity tanpa slug page tetap dialog.
+2. **Stok Saat Ini bisa diedit di form Item** (permintaan user; sesi 23 bikin-nya
+   readOnly): FieldDef baru `editOnly` (hilang di dialog create), StokSaatIni
+   editable hanya di edit. BE: `register_master` hook baru `after_update`;
+   item: kalau StokSaatIni != ledger → SELALU dokumen `item_adjustment`
+   auto-terotorisasi (tipe 1/2, wh = Warehouse default form, '' = CENTRE,
+   gl_account 1104, deskripsi "Penyesuaian stok otomatis...") lalu
+   `post_document` — current_qty TIDAK pernah ditulis langsung; gerbang
+   stok-minus, day rows, dan replay rebuild_stock konsisten. Service/Non-
+   Inventory → 400. curl E2E: 2→5 (adj 00006 tipe 1), 5→2 (00007 tipe 2),
+   5→-3 DITOLAK "saldo global 5.00, keluar 8.0" (rollback utuh), item jasa
+   00006 → 400, PUT tanpa field = no-op. tsc bersih; fe image di-rebuild+up -d;
+   BE hot-reload. Adjustment 00006/00007 = artefak uji (un-authorize = reverse
+   bersih kalau mau dibuang).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-18 sesi 22
 
 **ANALYTIC ACCOUNT PROCUREMENT (permintaan user: "pingin nambahin analytic
 account di sistem procure", pilih desain Opsi B + report aktual&commitment,

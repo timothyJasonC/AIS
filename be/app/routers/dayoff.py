@@ -77,7 +77,7 @@ async def _existing_kode(session, kantor: str, cabang: str, kode: str) -> bool:
     tbl = await get_table(TABLE)
     count = await session.scalar(
         select(func.count()).select_from(tbl).where(
-            tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang, tbl.c.kode == kode
+            tbl.c.id_kantor == kantor, tbl.c.kode == kode
         )
     )
     return bool(count)
@@ -100,7 +100,7 @@ async def day_off_list(
     semua baris tampil (persis legacy)."""
     kantor, cabang = ctx(user)
     tbl = await get_table(TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang]
+    conds = [tbl.c.id_kantor == kantor]
     if q1:
         conds.append(or_(tbl.c.kode.ilike(f"%{q1}%"),
                          tbl.c.keterangan_libur.ilike(f"%{q1}%")))
@@ -241,7 +241,7 @@ async def day_off_update(
         raise ApiLogicError("field 'Kode' is required")
     tbl = await get_table(TABLE)
     row = (await session.execute(
-        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        select(tbl).where(tbl.c.id_kantor == kantor,
                           tbl.c.kode == kode_lama)
     )).first()
     if row is None:
@@ -258,7 +258,7 @@ async def day_off_update(
     now = dt.datetime.now()
     await session.execute(
         update(tbl)
-        .where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang, tbl.c.kode == kode_lama)
+        .where(tbl.c.id_kantor == kantor, tbl.c.kode == kode_lama)
         .values(
             kode=kode_baru,
             tanggal_libur=tanggal_baru,
@@ -291,7 +291,7 @@ async def day_off_authorize_year(
     now = dt.datetime.now()
     res = await session.execute(
         update(tbl)
-        .where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        .where(tbl.c.id_kantor == kantor,
                tbl.c.tanggal_libur >= dt.date(year, 1, 1),
                tbl.c.tanggal_libur <= dt.date(year, 12, 31))
         .values(
@@ -325,7 +325,7 @@ async def day_off_authorize(
         raise ApiLogicError("status harus 0 atau 1")
     tbl = await get_table(TABLE)
     row = (await session.execute(
-        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        select(tbl).where(tbl.c.id_kantor == kantor,
                           tbl.c.kode == kode)
     )).first()
     if row is None:
@@ -333,7 +333,7 @@ async def day_off_authorize(
     now = dt.datetime.now()
     await session.execute(
         update(tbl)
-        .where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang, tbl.c.kode == kode)
+        .where(tbl.c.id_kantor == kantor, tbl.c.kode == kode)
         .values(
             status_otorisasi=status,
             otorisasi_date=now if status == 1 else None,
@@ -359,7 +359,7 @@ async def day_off_delete(
     kantor, cabang = ctx(user)
     tbl = await get_table(TABLE)
     res = await session.execute(
-        tbl.delete().where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        tbl.delete().where(tbl.c.id_kantor == kantor,
                            tbl.c.kode == kode)
     )
     if not res.rowcount:

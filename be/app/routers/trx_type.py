@@ -74,26 +74,16 @@ LIST_COLS = (
 )
 
 
-async def _cabang_of_kantor(session, kantor: str) -> list[str]:
-    sk = await get_table("setup_kantor")
-    return [str(r._mapping.id_cabang) for r in (await session.execute(
-        select(sk.c.id_cabang).where(sk.c.id_kantor == kantor, sk.c.status_data == 1)
-    ))]
-
-
 async def _used_in_journal(session, kantor: str, kode: str) -> bool:
     """Guard legacy (diperbaiki — lihat header): baris yang sudah diposting ke
-    jurnal aktif tidak boleh diedit/dihapus. master_transaksi kantor-scoped via
-    setup_kantor (tabel jurnal tidak punya id_kantor)."""
+    jurnal aktif tidak boleh diedit/dihapus. master_transaksi kini punya
+    id_kantor sendiri (sesi 25) — cukup filter company langsung."""
     mt = await get_table("master_transaksi")
-    cabang = await _cabang_of_kantor(session, kantor)
-    if not cabang:
-        return False
     count = await session.scalar(
         select(func.count()).select_from(mt).where(
             mt.c.kode_transaksi == kode,
             mt.c.status_transaksi == 1,
-            mt.c.id_cabang.in_(cabang),
+            mt.c.id_kantor == kantor,
         )
     )
     return bool(count)

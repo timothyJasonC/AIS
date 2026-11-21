@@ -21,7 +21,7 @@ run `python -m app.scripts.seed_demo` separately to get a populated app.
 import calendar
 import datetime as dt
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, text
 
 from .config import settings
 from .db import get_session_factory
@@ -133,6 +133,10 @@ async def seed() -> None:
             )
         await session.commit()
 
+        # fresh connection: the commit above released the one opened earlier
+        await _migrate_journal_kantor(await session.connection())
+        await session.commit()
+
         if await session.scalar(select(func.count()).select_from(RemakeUsers)) == 0:
             session.add(
                 RemakeUsers(
@@ -159,6 +163,109 @@ async def seed() -> None:
         await _seed_employee_types(session, {o.id_kantor for o in offices})
         await _backfill_consumed_marks(session)
         await session.commit()
+
+
+# ---------------------------------------------------------------------------
+# Multi-company journal migration (sesi 25)
+#
+# Legacy keyed the GL (master_transaksi + the history_* mirrors) on id_cabang
+# with NO company column, and view_all_transaksi joined setup_gl_master on
+# account_no alone. On a multi-company database that means: journals are split
+# per branch instead of per company, journal packages from two companies can
+# PK-collide (counters are per kantor!), and the view fans every leg out once
+# per company that owns the same account code. Fix: give the five tables an
+# id_kantor, backfill it from branch ownership, swap the PK to lead with the
+# company, and re-create the view joined by company too (drop+create: the old
+# view's trx.* cannot gain a column via CREATE OR REPLACE).
+# ---------------------------------------------------------------------------
+
+_JOURNAL_TABLES = ("master_transaksi", "history_aba", "history_asset",
+                   "history_gl", "history_item")
+
+_VIEW_ALL_TRANSAKSI = """
+CREATE VIEW "view_all_transaksi" AS SELECT trx.*,
+			sgm.account_no, sgm.account_name, sgm.account_class,
+		CASE sgm.normal_balance
+		WHEN 'D' THEN coalesce(nominal,0)
+		WHEN 'C' THEN coalesce(nominal,0)*-1
+		END AS nominal_transaksi
+	FROM master_transaksi trx
+	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no
+		AND sgm.id_kantor = trx.id_kantor
+	WHERE trx.status_transaksi = 1
+	UNION ALL
+	SELECT trx.*,
+		sgm.account_no, sgm.account_name, sgm.account_class,
+		CASE sgm.normal_balance
+		WHEN 'D' THEN coalesce(nominal,0)*-1
+		WHEN 'C' THEN coalesce(nominal,0)
+		END AS nominal_transaksi
+	FROM master_transaksi trx
+	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no
+		AND sgm.id_kantor = trx.id_kantor
+	WHERE trx.status_transaksi = 1
+	UNION ALL
+	SELECT trx.*,
+		sgm.account_no, sgm.account_name, sgm.account_class,
+		CASE sgm.normal_balance
+		WHEN 'D' THEN coalesce(nominal,0)
+		WHEN 'C' THEN coalesce(nominal,0)*-1
+		END AS nominal_transaksi
+	FROM history_gl trx
+	INNER JOIN setup_gl_master sgm ON trx.acc_debit = sgm.account_no
+		AND sgm.id_kantor = trx.id_kantor
+	WHERE trx.status_transaksi = 1
+	UNION ALL
+	SELECT trx.*,
+		sgm.account_no, sgm.account_name, sgm.account_class,
+		CASE sgm.normal_balance
+		WHEN 'D' THEN coalesce(nominal,0)*-1
+		WHEN 'C' THEN coalesce(nominal,0)
+		END AS nominal_transaksi
+	FROM history_gl trx
+	INNER JOIN setup_gl_master sgm ON trx.acc_credit = sgm.account_no
+		AND sgm.id_kantor = trx.id_kantor
+	WHERE trx.status_transaksi = 1
+"""
+
+
+async def _migrate_journal_kantor(conn) -> None:
+    for t in _JOURNAL_TABLES:
+        await conn.exec_driver_sql(
+            f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS id_kantor VARCHAR(8)')
+        # backfill: the company that owns that branch code (min() keeps it
+        # deterministic even on a database where the same cabang code was
+        # reused across companies); unmapped rows fall to the default kantor.
+        await conn.exec_driver_sql(
+            f'UPDATE "{t}" SET id_kantor = ('
+            f'  SELECT min(k.id_kantor) FROM setup_kantor k'
+            f'  WHERE k.id_cabang = "{t}".id_cabang AND k.status_data = 1)'
+            f' WHERE id_kantor IS NULL')
+        # exec_driver_sql speaks the RAW asyncpg paramstyle — no ':name'
+        # rewriting — so run the bound fallback UPDATE through text() instead.
+        await conn.execute(
+            text(f'UPDATE "{t}" SET id_kantor = :k WHERE id_kantor IS NULL'),
+            {"k": settings.default_id_kantor},
+        )
+        await conn.exec_driver_sql(
+            f'ALTER TABLE "{t}" ALTER COLUMN id_kantor SET NOT NULL')
+        pk_has_kantor = (await conn.execute(
+            text("SELECT 1 FROM pg_index i "
+                 "JOIN pg_class c ON c.oid = i.indrelid "
+                 "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey) "
+                 "WHERE c.relname = :t AND i.indisprimary AND a.attname = 'id_kantor' "
+                 "LIMIT 1"),
+            {"t": t},
+        )).fetchall()
+        if not pk_has_kantor:
+            await conn.exec_driver_sql(f'ALTER TABLE "{t}" DROP CONSTRAINT IF EXISTS "{t}_pkey"')
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "{t}" ADD PRIMARY KEY '
+                f'(id_kantor, id_cabang, userid, tanggal_transaksi, reg_no, no_package, kode_transaksi)')
+    # the view fans journal legs per COA row — re-create it every boot so the
+    # definition can never drift from schema.sql's (idempotent, cheap)
+    await conn.exec_driver_sql('DROP VIEW IF EXISTS "view_all_transaksi"')
+    await conn.exec_driver_sql(_VIEW_ALL_TRANSAKSI)
 
 
 def _month_window(today: dt.date) -> tuple[dt.date, dt.date]:
@@ -308,13 +415,15 @@ async def _seed_ref_lokasi(session) -> None:
 # doc_crud's port of the legacy *_update_status_aktif_* SPs, applied once over
 # rows created before that port existed. Pure recompute from live documents,
 # so it is idempotent and never touches manually-deactivated rows (0).
+# All matches are COMPANY-level (sesi 25: id_cabang is only a creating-branch
+# tag now, never a scoping dimension).
 _CONSUMED_BACKFILL = [
     # quotations: 4 while any live SO references them
     """
     UPDATE sales_quotation q SET status_aktif = CASE WHEN EXISTS (
         SELECT 1 FROM sales_order so
         WHERE so.status_data = 1 AND so.id_kantor = q.id_kantor
-          AND so.id_cabang = q.id_cabang AND so.id_sales_quotation = q.id_sales_quotation
+          AND so.id_sales_quotation = q.id_sales_quotation
     ) THEN 4 ELSE 1 END
     WHERE q.status_aktif IN (1,4,5)
     """,
@@ -322,7 +431,7 @@ _CONSUMED_BACKFILL = [
     UPDATE purchase_quotation q SET status_aktif = CASE WHEN EXISTS (
         SELECT 1 FROM purchase_order po
         WHERE po.status_data = 1 AND po.id_kantor = q.id_kantor
-          AND po.id_cabang = q.id_cabang AND po.id_purchase_quotation = q.id_purchase_quotation
+          AND po.id_purchase_quotation = q.id_purchase_quotation
     ) THEN 4 ELSE 1 END
     WHERE q.status_aktif IN (1,4,5)
     """,
@@ -333,23 +442,23 @@ _CONSUMED_BACKFILL = [
         SELECT 1 FROM transaction_invoice ti
         WHERE ti.status_data = 1 AND ti.transaction_type = 1
           AND ti.reference_form_type = 'SO' AND ti.id_kantor = so.id_kantor
-          AND ti.id_cabang = so.id_cabang AND ti.id_reference_form = so.id_sales_order
+          AND ti.id_reference_form = so.id_sales_order
     ) THEN 4 ELSE COALESCE((SELECT CASE WHEN agg.total > 0 AND agg.fulln = agg.total THEN 4
                                        WHEN agg.anysent > 0 THEN 5 ELSE 1 END
         FROM (SELECT COUNT(*) AS total,
                      SUM(CASE WHEN sd.quantity <= COALESCE(s.sent,0) THEN 1 ELSE 0 END) AS fulln,
                      SUM(CASE WHEN COALESCE(s.sent,0) > 0 THEN 1 ELSE 0 END) AS anysent
               FROM sales_order_item_details sd
-              LEFT JOIN (SELECT dt.id_kantor, dt.id_cabang, d.id_sales_order, dt.id_item,
+              LEFT JOIN (SELECT dt.id_kantor, d.id_sales_order, dt.id_item,
                                 SUM(dt.quantity) AS sent
                          FROM delivery_order_item_details dt
                          JOIN delivery_order d
-                           ON d.id_kantor = dt.id_kantor AND d.id_cabang = dt.id_cabang
+                           ON d.id_kantor = dt.id_kantor
                           AND d.id_delivery_order = dt.id_delivery_order AND d.status_data = 1
-                         GROUP BY 1,2,3,4) s
-                ON s.id_kantor = sd.id_kantor AND s.id_cabang = sd.id_cabang
+                         GROUP BY 1,2,3) s
+                ON s.id_kantor = sd.id_kantor
                AND s.id_item = sd.id_item AND s.id_sales_order = sd.id_sales_order
-              WHERE sd.id_kantor = so.id_kantor AND sd.id_cabang = so.id_cabang
+              WHERE sd.id_kantor = so.id_kantor
                 AND sd.id_sales_order = so.id_sales_order) agg), 1)
     END
     WHERE so.status_aktif IN (1,4,5)
@@ -359,23 +468,23 @@ _CONSUMED_BACKFILL = [
         SELECT 1 FROM transaction_invoice ti
         WHERE ti.status_data = 1 AND ti.transaction_type = 2
           AND ti.reference_form_type = 'PO' AND ti.id_kantor = po.id_kantor
-          AND ti.id_cabang = po.id_cabang AND ti.id_reference_form = po.id_purchase_order
+          AND ti.id_reference_form = po.id_purchase_order
     ) THEN 4 ELSE COALESCE((SELECT CASE WHEN agg.total > 0 AND agg.fulln = agg.total THEN 4
                                         WHEN agg.anysent > 0 THEN 5 ELSE 1 END
         FROM (SELECT COUNT(*) AS total,
                      SUM(CASE WHEN pd.quantity <= COALESCE(s.sent,0) THEN 1 ELSE 0 END) AS fulln,
                      SUM(CASE WHEN COALESCE(s.sent,0) > 0 THEN 1 ELSE 0 END) AS anysent
               FROM purchase_order_item_details pd
-              LEFT JOIN (SELECT rt.id_kantor, rt.id_cabang, r.id_purchase_order, rt.id_item,
+              LEFT JOIN (SELECT rt.id_kantor, r.id_purchase_order, rt.id_item,
                                 SUM(rt.quantity) AS sent
                          FROM receive_item_item_details rt
                          JOIN receive_item r
-                           ON r.id_kantor = rt.id_kantor AND r.id_cabang = rt.id_cabang
+                           ON r.id_kantor = rt.id_kantor
                           AND r.id_receive_item = rt.id_receive_item AND r.status_data = 1
-                         GROUP BY 1,2,3,4) s
-                ON s.id_kantor = pd.id_kantor AND s.id_cabang = pd.id_cabang
+                         GROUP BY 1,2,3) s
+                ON s.id_kantor = pd.id_kantor
                AND s.id_item = pd.id_item AND s.id_purchase_order = pd.id_purchase_order
-              WHERE pd.id_kantor = po.id_kantor AND pd.id_cabang = po.id_cabang
+              WHERE pd.id_kantor = po.id_kantor
                 AND pd.id_purchase_order = po.id_purchase_order) agg), 1)
     END
     WHERE po.status_aktif IN (1,4,5)
@@ -386,7 +495,7 @@ _CONSUMED_BACKFILL = [
         SELECT 1 FROM transaction_invoice ti
         WHERE ti.status_data = 1 AND ti.transaction_type = 1
           AND ti.reference_form_type = 'DO' AND ti.id_kantor = d.id_kantor
-          AND ti.id_cabang = d.id_cabang AND ti.id_reference_form = d.id_delivery_order
+          AND ti.id_reference_form = d.id_delivery_order
     ) THEN 4 WHEN d.status_aktif = 4 THEN 1 ELSE d.status_aktif END
     WHERE d.status_aktif IN (1,4,5)
     """,
@@ -395,7 +504,7 @@ _CONSUMED_BACKFILL = [
         SELECT 1 FROM transaction_invoice ti
         WHERE ti.status_data = 1 AND ti.transaction_type = 2
           AND ti.reference_form_type = 'RI' AND ti.id_kantor = r.id_kantor
-          AND ti.id_cabang = r.id_cabang AND ti.id_reference_form = r.id_receive_item
+          AND ti.id_reference_form = r.id_receive_item
     ) THEN 4 WHEN r.status_aktif = 4 THEN 1 ELSE r.status_aktif END
     WHERE r.status_aktif IN (1,4,5)
     """,

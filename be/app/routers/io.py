@@ -319,8 +319,6 @@ async def _find_existing(e, tbl, ident, kantor, cabang, session, *, reg_no=None)
         )).first()
         return (row is not None), (row.reg_no if row else None)
     conds = [tbl.c.id_kantor == kantor, tbl.c[e["id_col"]] == ident, tbl.c.status_data == 1]
-    if e["cabang_scoped"] and "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     row = (await session.execute(select(tbl).where(*conds).limit(1))).first()
     return (row is not None), None
 

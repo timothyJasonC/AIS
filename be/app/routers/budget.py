@@ -230,7 +230,7 @@ async def budget_list(
     AllAktif legacy; baris dihapus (status_data=0) tidak pernah tampil."""
     kantor, cabang = ctx(user)
     tbl = await get_table(BUDGET_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.status_aktif == 1]
     if id_department:
         conds.append(tbl.c.id_department == id_department)
@@ -271,7 +271,7 @@ async def budget_row_create(
         raise ApiLogicError("budget (nominal) wajib diisi")
 
     tbl = await get_table(BUDGET_TABLE)
-    pk_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    pk_where = [tbl.c.id_kantor == kantor,
                 tbl.c.id_department == ident["id_department"],
                 tbl.c.gl_account == ident["gl_account"],
                 tbl.c.year == ident["year"], tbl.c.month == ident["month"]]
@@ -329,7 +329,7 @@ async def budget_row_update(
         raise ApiLogicError("budget (nominal) wajib diisi")
 
     tbl = await get_table(BUDGET_TABLE)
-    row_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    row_where = [tbl.c.id_kantor == kantor,
                  tbl.c.status_data == 1,
                  tbl.c.id_department == ident["id_department"],
                  tbl.c.gl_account == ident["gl_account"],
@@ -367,7 +367,7 @@ async def budget_row_delete(
                        "budget_type": budget_type, "year": year, "month": month},
                       BUDGET_ID_COLS)
     tbl = await get_table(BUDGET_TABLE)
-    row_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    row_where = [tbl.c.id_kantor == kantor,
                  tbl.c.status_data == 1,
                  tbl.c.id_department == ident["id_department"],
                  tbl.c.gl_account == ident["gl_account"],
@@ -405,7 +405,7 @@ async def budget_delete_all(
     year, month = _opt_year_month(body)
 
     tbl = await get_table(BUDGET_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.id_department == department,
              tbl.c.year == year]
     if month is not None:
@@ -446,7 +446,7 @@ async def budget_authorize(
     status = _status(body)
 
     tbl = await get_table(BUDGET_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.id_department == department,
              tbl.c.year == year]
     if month is not None:
@@ -476,7 +476,7 @@ async def opening_list(
     account_no). Hanya status_data=1 AND status_aktif=1."""
     kantor, cabang = ctx(user)
     tbl = await get_table(OPENING_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.status_aktif == 1]
     if id_department:
         conds.append(tbl.c.id_department == id_department)
@@ -522,7 +522,7 @@ async def opening_row_create(
         raise ApiLogicError("balance (saldo) wajib diisi")
 
     tbl = await get_table(OPENING_TABLE)
-    pk_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    pk_where = [tbl.c.id_kantor == kantor,
                 tbl.c.id_department == ident["id_department"],
                 tbl.c.gl_account == ident["gl_account"],
                 tbl.c.opening_balance_date == ident["opening_balance_date"]]
@@ -569,7 +569,7 @@ async def opening_row_update(
         raise ApiLogicError("balance (saldo) wajib diisi")
 
     tbl = await get_table(OPENING_TABLE)
-    row_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    row_where = [tbl.c.id_kantor == kantor,
                  tbl.c.status_data == 1,
                  tbl.c.id_department == ident["id_department"],
                  tbl.c.gl_account == ident["gl_account"],
@@ -603,7 +603,7 @@ async def opening_row_delete(
     ident = _clean_id({"id_department": id_department, "gl_account": gl_account,
                        "opening_balance_date": opening_balance_date}, OPENING_ID_COLS)
     tbl = await get_table(OPENING_TABLE)
-    row_where = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    row_where = [tbl.c.id_kantor == kantor,
                  tbl.c.status_data == 1,
                  tbl.c.id_department == ident["id_department"],
                  tbl.c.gl_account == ident["gl_account"],
@@ -639,7 +639,7 @@ async def opening_delete_all(
         raise ApiLogicError("id_department wajib diisi")
 
     tbl = await get_table(OPENING_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.id_department == department]
     rows = (await session.execute(select(tbl.c.status_otorisasi).where(*conds))).all()
     if not rows:
@@ -675,7 +675,7 @@ async def opening_authorize(
     status = _status(body)
 
     tbl = await get_table(OPENING_TABLE)
-    conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+    conds = [tbl.c.id_kantor == kantor,
              tbl.c.status_data == 1, tbl.c.id_department == department]
     n = await _authorize_guard(session, tbl, conds, status, f"opening balance {department}", user)
     await commit_or_400(session)

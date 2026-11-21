@@ -11,8 +11,11 @@ Semantics ported from item_*/customer_*/vendor_*/bank_account_* SPs:
   decorated with the same keterangan_* alias columns the *_display SPs gave;
 - PUT update, DELETE soft-delete (status_data=0), authorize toggle.
 """
+import datetime as dt
+from decimal import Decimal, InvalidOperation
+
 from fastapi import APIRouter, Body, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
@@ -33,6 +36,8 @@ from ..core.service import (
     soft_delete,
     update_row,
 )
+from ..core.stock import NON_STOCK_TYPES, STOCK_DOCS, Movement, apply_movements, post_document
+from ..core.stock import _Q2  # Decimal("0.01") money quantizer (core/stock.py)
 
 router = APIRouter()
 
@@ -59,7 +64,7 @@ async def _maps_for(session, kantor: str, cabang: str) -> dict:
     sw = await get_table("setup_warehouse")
     whs = {str(r._mapping["id_warehouse"]): r._mapping["warehouse_name"] for r in (
         await session.execute(
-            select(sw).where(sw.c.id_kantor == kantor, sw.c.id_cabang == cabang)
+            select(sw).where(sw.c.id_kantor == kantor)
         )
     )}
     return {"ref": refmap, "unit": units, "dep": deps, "wh": whs}
@@ -99,6 +104,8 @@ def register_master(
     required: tuple[str, ...] = ("id_col_sentinel",),
     cabang_scoped: bool = True,
     list_cols: tuple[str, ...] = (),
+    after_create=None,  # async (session, user, values, body) — item stok awal
+    after_update=None,  # async (session, user, values, body) — item edit Stok Saat Ini
 ):
     """Registers GET/POST/PUT/DELETE/{id} + /{id}/authorize for one master.
     `list_cols` projects the list query down to what the grid + edit form
@@ -154,8 +161,6 @@ def register_master(
         kantor, cabang = ctx(user)
         tbl = await get_table(table)
         conds = [tbl.c.id_kantor == kantor, tbl.c[id_col] == row_id, tbl.c.status_data == 1]
-        if cabang_scoped and "id_cabang" in tbl.c:
-            conds.append(tbl.c.id_cabang == cabang)
         rows = [row_to_json(dict(r._mapping)) for r in (await session.execute(select(tbl).where(*conds)))]
         if not rows:
             raise ApiLogicError("data not found")
@@ -192,6 +197,8 @@ def register_master(
             if not str(values.get(f, "") or "").strip():
                 raise ApiLogicError(f"field '{f}' is required")
         await insert_row(session, table, values, user)
+        if after_create is not None:
+            await after_create(session, user, values, body)
         await commit_or_400(session)
         return envelope(id_register=ident)
 
@@ -207,6 +214,8 @@ def register_master(
             raise ApiLogicError(f"{id_col} is required")
         await update_row(session, table, id_col, ident, values, user,
                          cabang_scoped=cabang_scoped)
+        if after_update is not None:
+            await after_update(session, user, values, body)
         await commit_or_400(session)
         return envelope(id_register=ident)
 
@@ -244,6 +253,115 @@ def register_master(
 # image_data blob on item) are left out on purpose. bank_account keeps the
 # full select: no FE page config exists for it, so a projection would guess.
 
+async def _item_initial_stock(session, user, values, body):
+    """"Stok Awal" ala Odoo (adjustment 2026-11-21): creating an item with an
+    initial quantity writes an item_opening_balance row AND posts it through the
+    stock engine in the same transaction — so item.current_qty / current_price,
+    item_saldo and qty_item_by_warehouse day rows are right from day one
+    (no recalc_stock rebuild needed), and rebuild_stock replays the row
+    identically. PUT ignores StokAwal (ledger edits belong on the documents)."""
+    raw = str(body.get("StokAwal") or "").strip()
+    if not raw:
+        return
+    try:
+        qty = Decimal(raw)
+    except InvalidOperation:
+        raise ApiLogicError("StokAwal harus angka")
+    if qty <= 0:
+        return
+    if str(values.get("item_type") or "").strip() in NON_STOCK_TYPES:
+        raise ApiLogicError("stok awal hanya untuk item tipe Inventory Part")
+    kantor, cabang = ctx(user)
+    item = str(values.get("id_item") or "").strip()
+    wh = str(values.get("id_warehouse") or "").strip()  # '' = CENTRE (legacy)
+    try:
+        price = (Decimal(str(values.get("default_standard_cost") or 0))).quantize(_Q2)
+    except InvalidOperation:
+        raise ApiLogicError("DefaultStandardCost harus angka")
+    tgl = dt.date.today()
+    # ORDER MATTERS: post the day row BEFORE the item_opening_balance row —
+    # _carry() seeds a fresh day row from OB rows when none exists yet, so
+    # inserting the OB first would double the opening (seed + movement).
+    # rebuild_stock replays OB-first, which stays consistent either way.
+    await apply_movements(session, kantor, cabang, tgl, [
+        Movement(item, wh, qty, "D", (price * qty).quantize(_Q2),
+                 price if price > 0 else None, True),
+    ], validate=False, for_update=True)
+    ob = await get_table("item_opening_balance")
+    reg = int(await session.scalar(
+        select(func.coalesce(func.max(ob.c.reg_no), 0)).where(
+            ob.c.id_kantor == kantor, ob.c.id_item == item)
+    ) or 0) + 1
+    now = dt.datetime.now()
+    await session.execute(insert(ob).values(
+        id_kantor=kantor, id_cabang=cabang, id_item=item, reg_no=reg,
+        id_warehouse=wh or None, tanggal=tgl, qty=qty,
+        item_unit=str(values.get("item_unit") or "").strip() or None,
+        unit_price=price if price > 0 else None,
+        total=(price * qty).quantize(_Q2), flag_data=1,
+        # same shape as the seeded openings (status_trx is NOT NULL in the
+        # legacy schema, and the demo rows are auto-authorized)
+        status_trx=1, status_otorisasi=1, otorisasi_date=now,
+        create_date=now, create_user=user.get("sub", ""),
+    ))
+
+
+async def _item_stock_edit(session, user, values, body):
+    """"Stok Saat Ini" yang diubah di form Item (permintaan user 2026-11-21):
+    tidak pernah menulis item.current_qty langsung — delta-nya jadi dokumen
+    item_adjustment AUTO-TEROTORISASI (tipe 1 Penambahan / 2 Pengurangan,
+    gudang = Warehouse default form, '' = CENTRE) yang di-post lewat stock
+    engine: gerbang stok-minus, day rows item_saldo/qty_item_by_warehouse,
+    item_history, dan rebuild_stock yang me-replay dokumen tetap konsisten."""
+    raw = str(body.get("StokSaatIni") or "").strip()
+    if not raw:
+        return
+    try:
+        target = Decimal(raw)
+    except InvalidOperation:
+        raise ApiLogicError("StokSaatIni harus angka")
+    kantor, cabang = ctx(user)
+    item = str(values.get("id_item") or "").strip()
+    if not item:
+        return
+    it = await get_table("item")
+    row = (await session.execute(
+        select(it.c.current_qty, it.c.item_type).where(
+            it.c.id_kantor == kantor, it.c.id_item == item)
+    )).first()
+    if row is None:
+        return
+    cur = Decimal(str(row.current_qty or 0))
+    delta = target - cur
+    if delta == 0:
+        return
+    if str(row.item_type or "").strip() in NON_STOCK_TYPES:
+        raise ApiLogicError("Stok Saat Ini hanya untuk item tipe Inventory Part")
+    wh = str(values.get("id_warehouse") or "").strip()  # '' = CENTRE (legacy)
+    tgl = dt.date.today()
+    ident = await next_id(session, kantor, "ITMAJ", "item_adjustment", "id_item_adjustment")
+    adj = await get_table("item_adjustment")
+    adt = await get_table("item_adjustment_details")
+    now = dt.datetime.now()
+    await session.execute(insert(adj).values(
+        id_kantor=kantor, id_cabang=cabang, id_item_adjustment=ident,
+        item_adjustment_date=tgl, id_warehouse=wh,
+        # dokumen stok remake tidak mem-post GL (di luar scope port), tapi
+        # kolomnya NOT NULL — isi Persediaan Barang standar (seed COA)
+        gl_account="1104",
+        deskripsi=f"Penyesuaian stok otomatis dari form Item {item}: {cur} -> {target}",
+        status_aktif=1, status_otorisasi=1, otorisasi_date=now, otorisasi_user=user.get("sub", ""),
+        status_data=1, create_date=now, create_user=user.get("sub", ""),
+    ))
+    await session.execute(insert(adt).values(
+        id_kantor=kantor, id_cabang=cabang, id_item_adjustment=ident, id_item=item,
+        adjustment_type=1 if delta > 0 else 2,
+        current_quantity=cur, adjustment_quantity=abs(delta),
+    ))
+    header = {"id_item_adjustment": ident, "item_adjustment_date": tgl, "id_warehouse": wh}
+    await post_document(session, user, STOCK_DOCS["item_adjustment"], ident, header)
+
+
 register_master(
     path="/items", table="item", id_col="id_item", ref_code="ITEMS", name_col="nama_item",
     search_cols=("id_item", "nama_item", "item_unit"),
@@ -251,7 +369,10 @@ register_master(
     list_cols=("id_item", "sub_item_no", "nama_item", "item_type", "time_unit", "item_unit",
                "id_department", "id_warehouse", "default_standard_cost", "deskripsi",
                "inventory_part_type", "delivery_lead_time", "barcode_no",
+               "current_qty", "current_price", "current_total",
                "status_aktif", "status_otorisasi"),
+    after_create=_item_initial_stock,
+    after_update=_item_stock_edit,
 )
 register_master(
     path="/customers", table="customer", id_col="id_customer", ref_code="CSTMR", name_col="nama_customer",
@@ -316,7 +437,7 @@ async def _partner_documents(entity: str, row_id: str, user: dict, session: Asyn
     rows: list[dict] = []
     for label, table, id_col, date_col, fk, tval in _PARTNER_DOCS[entity]:
         tbl = await get_table(table)
-        conds = [tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        conds = [tbl.c.id_kantor == kantor,
                  tbl.c.status_data == 1, tbl.c[fk] == row_id]
         if tval is not None:
             conds.append(tbl.c.transaction_type == tval)

@@ -2,14 +2,18 @@
 
 // Odoo-style record page shared by /items/[slug], /customers/[slug],
 // /vendors/[slug]. Fetches the FULL row via GET {apiPath}/{id} (masters
-// factory in be/app/routers/masters.py) and renders a form-like view —
-// read-only for now; editing still happens from the list page.
+// factory in be/app/routers/masters.py) and renders a form-like view.
+// Editing happens INLINE on this page (formFields + PUT): the Edit button
+// switches the sections into an editable form; the list page's pencil links
+// here with ?edit=1 to land straight in edit mode.
 
 import Link from "next/link";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
+import { useModuleLevel } from "@/lib/access";
 import { Button, StatusBadges, formatCell, formatIDR } from "@/components/ui";
+import { FieldDef, FormRenderer, buildEditValues } from "@/components/crud";
 
 export interface DetailField {
   key: string;
@@ -34,6 +38,8 @@ export function RecordDetail({
   sections,
   documentsPath,
   footer,
+  formFields,
+  table,
 }: {
   apiPath: string;
   id: string;
@@ -48,11 +54,24 @@ export function RecordDetail({
   // kartu interaktif tambahan (punya fetch/state sendiri) di antara sections
   // dan Riwayat — dipakai item utk kartu Item Grouping.
   footer?: ReactNode;
+  // formFields (definisinya sama dgn dialog tambah di halaman list — di-share
+  // lewat file fields.ts per halaman) membuka tombol Edit inline di sini.
+  formFields?: FieldDef[];
+  table?: string; // unlock keymap EXCEPTIONS utk prefill, sama seperti EntityCrudPage
 }) {
   const [row, setRow] = useState<any | null>(null);
   const [docs, setDocs] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [pendingEdit, setPendingEdit] = useState(false);
+
+  // RBAC: edit inline hanya utk level write (>=2) — sama seperti list page.
+  const { ready, level } = useModuleLevel(apiPath);
+  const canEdit = Boolean(formFields?.length) && ready && level >= 2;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,6 +101,55 @@ export function RecordDetail({
     else setError("ID tidak valid di URL.");
   }, [id, load]);
 
+  const startEdit = (row: any) => {
+    setValues(buildEditValues(formFields ?? [], row, table));
+    setNotice("");
+    setError("");
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+    setValues({});
+    load(); // buang perubahan yang belum disimpan
+  };
+
+  async function save() {
+    if (!formFields) return;
+    setBusy(true);
+    setError("");
+    try {
+      const body: Record<string, string> = {};
+      for (const f of formFields) {
+        if (f.hideInForm) continue;
+        body[f.key] = values[f.key] ?? "";
+      }
+      await api(apiPath, { method: "PUT", body });
+      setEditing(false);
+      setNotice("Perubahan tersimpan.");
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Deep link dari pencil halaman list (/items/00001-beras...?edit=1):
+  // langsung masuk mode edit begitu row + level RBAC siap, lalu param dibuang.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("edit") === "1") {
+      window.history.replaceState(null, "", window.location.pathname);
+      setPendingEdit(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (!pendingEdit || !row || !ready) return;
+    setPendingEdit(false);
+    if (canEdit) startEdit(row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingEdit, row, ready, canEdit]);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
@@ -100,13 +168,11 @@ export function RecordDetail({
           </div>
           <div className="flex items-center gap-3">
             {row && <StatusBadges row={row} />}
-            {row && (
-              // deep link: halaman list auto-buka dialog edit utk record ini
-              <Link href={`${backHref}?edit=${encodeURIComponent(String(row[codeKey] ?? id))}`}>
-                <Button variant="secondary" size="sm">
-                  <Pencil size={13} className="inline -mt-0.5 mr-1" /> Edit
-                </Button>
-              </Link>
+            {row && canEdit && !editing && (
+              // edit inline: sections di bawah bertukar jadi form yang bisa disimpan
+              <Button variant="secondary" size="sm" onClick={() => startEdit(row)}>
+                <Pencil size={13} className="inline -mt-0.5 mr-1" /> Edit
+              </Button>
             )}
           </div>
         </div>
@@ -115,8 +181,27 @@ export function RecordDetail({
       {error && (
         <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">{error}</p>
       )}
+      {notice && !editing && (
+        <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded p-2">{notice}</p>
+      )}
 
-      {row &&
+      {row && editing && formFields ? (
+        // Mode edit: form yang sama dgn dialog "Tambah" di halaman list.
+        <div className="bg-white rounded-lg border border-slate-200 p-5">
+          <div className="text-sm font-semibold text-slate-700 mb-4">Edit {backLabel}</div>
+          {/* row=row lets SearchSelect prefills show decorated names from the record */}
+          <FormRenderer fields={formFields} values={values} setValues={setValues} row={row} editing />
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" onClick={cancelEdit} disabled={busy}>
+              Batal
+            </Button>
+            <Button onClick={save} disabled={busy}>
+              {busy ? "Menyimpan..." : "Simpan"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        row &&
         sections.map((sec) => (
           <div key={sec.title} className="bg-white rounded-lg border border-slate-200">
             <div className="px-5 py-3 border-b border-slate-200 text-sm font-semibold text-slate-700">
@@ -137,7 +222,8 @@ export function RecordDetail({
               ))}
             </div>
           </div>
-        ))}
+        ))
+      )}
 
       {row && footer}
 

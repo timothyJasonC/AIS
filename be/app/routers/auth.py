@@ -4,10 +4,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.access import (MODULE_LABELS, RANK_LABEL, load_levels, set_levels)
+from ..core.company import company_name, list_companies, resolve_cabang
 from ..core.config import settings
 from ..core.db import get_session
 from ..core.models import RemakeUsers
 from ..core.security import create_token, get_current_user, hash_password, verify_password
+from ..core.service import ApiLogicError
 
 router = APIRouter()
 
@@ -38,14 +40,55 @@ async def login(body: dict = Body(...), session: AsyncSession = Depends(get_sess
             "role": user.role,
             "id_kantor": user.id_kantor,
             "id_cabang": user.id_cabang,
+            "nama_kantor": await company_name(session, user.id_kantor),
         },
     }
 
 
 @router.get("/me")
-async def me(user: dict = Depends(get_current_user)):
+async def me(user: dict = Depends(get_current_user),
+             session: AsyncSession = Depends(get_session)):
     return {"username": user["sub"], "fullname": user["name"], "role": user["role"],
-            "id_kantor": user["id_kantor"], "id_cabang": user["id_cabang"]}
+            "id_kantor": user["id_kantor"], "id_cabang": user["id_cabang"],
+            "nama_kantor": await company_name(session, user["id_kantor"])}
+
+
+@router.get("/companies")
+async def companies(user: dict = Depends(get_current_user),
+                    session: AsyncSession = Depends(get_session)):
+    """Companies for the header switcher (login-only endpoint, no module ACL:
+    every user may SEE the company list; switching just re-issues the token —
+    data visibility stays company-scoped either way)."""
+    return {"rows": await list_companies(session)}
+
+
+@router.post("/company")
+async def switch_company(body: dict = Body(...), user: dict = Depends(get_current_user),
+                         session: AsyncSession = Depends(get_session)):
+    """Odoo-style company switch: validate the target company exists, then
+    re-issue the JWT with the new id_kantor (branch = caller's own branch if
+    it exists in that company, else the company's head branch). Every query
+    downstream is scoped by the token, so no session/server-side state to
+    clear — all pages re-read the new company on their next fetch."""
+    id_kantor = str(body.get("id_kantor", "") or "").strip()
+    if not id_kantor:
+        raise ApiLogicError("field 'id_kantor' is required")
+    cabang = await resolve_cabang(session, id_kantor, user.get("id_cabang", ""))
+    token = create_token(
+        username=user["sub"], fullname=user["name"],
+        id_kantor=id_kantor, id_cabang=cabang, role=user.get("role", "user"),
+    )
+    return {
+        "token": token,
+        "user": {
+            "username": user["sub"],
+            "fullname": user["name"],
+            "role": user.get("role", "user"),
+            "id_kantor": id_kantor,
+            "id_cabang": cabang,
+            "nama_kantor": await company_name(session, id_kantor),
+        },
+    }
 
 
 async def _require_admin(user: dict) -> None:
@@ -81,6 +124,13 @@ async def create_user(body: dict = Body(...), user: dict = Depends(get_current_u
     password = str(body.get("password", ""))
     if not username or len(password) < 6:
         raise HTTPException(status_code=422, detail="username required, password min 6 chars")
+    # default company/branch = the CALLER's active company (Odoo behaviour:
+    # creating a user while in company B hires them into company B, not into
+    # some config default). An explicit body value still wins.
+    home_kantor = str(body.get("id_kantor") or user.get("id_kantor")
+                      or settings.default_id_kantor)
+    home_cabang = str(body.get("id_cabang") or user.get("id_cabang")
+                      or settings.default_id_cabang)
     try:
         session.add(
             RemakeUsers(
@@ -88,8 +138,8 @@ async def create_user(body: dict = Body(...), user: dict = Depends(get_current_u
                 password_hash=hash_password(password),
                 fullname=str(body.get("fullname", username)),
                 role=str(body.get("role", "user")),
-                id_kantor=str(body.get("id_kantor", settings.default_id_kantor)),
-                id_cabang=str(body.get("id_cabang", settings.default_id_cabang)),
+                id_kantor=home_kantor,
+                id_cabang=home_cabang,
             )
         )
         await session.commit()

@@ -300,7 +300,7 @@ async def seed_journals(session, docs, ob_total):
     async def j(tanggal, kode, acc_d, acc_c, nominal, no_dok, ket):
         reg["n"] += 1
         await session.execute(insert(mt).values(
-            id_cabang=CABANG, flag_status=0, userid="admin", username="Administrator",
+            id_kantor=KANTOR, id_cabang=CABANG, flag_status=0, userid="admin", username="Administrator",
             tanggal_transaksi=tanggal, reg_no=reg["n"], no_package=f"PKG{reg['n']:04d}",
             no_package_reverse="", kode_transaksi=kode,
             no_account_debit="", no_account_credit="", acc_debit=acc_d, acc_credit=acc_c,

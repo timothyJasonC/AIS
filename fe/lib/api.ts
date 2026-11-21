@@ -10,7 +10,7 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
-export function getUser(): { username: string; fullname: string; role: string; id_kantor: string; id_cabang: string } | null {
+export function getUser(): { username: string; fullname: string; role: string; id_kantor: string; id_cabang: string; nama_kantor?: string } | null {
   if (typeof window === "undefined") return null;
   const raw = localStorage.getItem(USER_KEY);
   return raw ? JSON.parse(raw) : null;

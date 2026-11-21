@@ -57,8 +57,11 @@ async def post_pairs(
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
     pkg = no_package or await next_package(session, kantor, counter_ref, prefix)
+    # reg_no allocates across the COMPANY (sesi 25: the journal is company-
+    # scoped; id_cabang is only the writer tag). The PK starts with id_kantor,
+    # so packages from different companies can never collide.
     base_reg = int(await session.scalar(
-        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_cabang == cabang)
+        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_kantor == kantor)
     ) or 0)
     now = datetime.now()
     userid, username = user.get("sub", ""), user.get("fullname", "")
@@ -69,7 +72,7 @@ async def post_pairs(
             raise ApiLogicError(f"line {i}: nominal harus > 0")
         base_reg += 1
         await session.execute(insert(mt).values(
-            id_cabang=cabang, flag_status=0, userid=userid, username=username,
+            id_kantor=kantor, id_cabang=cabang, flag_status=0, userid=userid, username=username,
             tanggal_transaksi=tgl, reg_no=base_reg, no_package=pkg,
             no_package_reverse="", kode_transaksi=kode,
             no_account_debit="", no_account_credit="",
@@ -81,11 +84,13 @@ async def post_pairs(
 
 
 async def void_legs(session, user: dict, *, kode: str, no_dok: str) -> int:
-    """Status-out all active legs of a document journal (un-authorize path)."""
-    _, cabang = ctx(user)
+    """Status-out all active legs of a document journal (un-authorize path).
+    Matched per COMPANY (sesi 25) so an identically-named document in another
+    company can never be voided from here."""
+    kantor, _ = ctx(user)
     mt = await get_table("master_transaksi")
     res = await session.execute(
-        update(mt).where(mt.c.id_cabang == cabang, mt.c.kode_transaksi == kode,
+        update(mt).where(mt.c.id_kantor == kantor, mt.c.kode_transaksi == kode,
                          mt.c.no_dokumen == no_dok, mt.c.status_transaksi == 1)
         .values(status_transaksi=0, delete_user=user.get("sub", ""),
                 delete_date=datetime.now())

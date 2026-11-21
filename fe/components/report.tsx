@@ -7,13 +7,21 @@
 // and bold subtotal rules — no zebra stripes.
 
 import { ChevronDown, ChevronRight, FileDown, FileSpreadsheet, Loader2 } from "lucide-react";
-import { useState } from "react";
-import { apiBlob, getUser } from "@/lib/api";
+import { Fragment, useState } from "react";
+import { api, apiBlob, getUser } from "@/lib/api";
 
 export function money(v: number | null | undefined): string {
   if (v === null || v === undefined) return "";
   return new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 }
+
+const moneyCell = (v: number | null | undefined) => (v === null ? "-" : money(v));
+
+const tglPendek = (iso: string) => {
+  if (!iso) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+};
 
 // Export = backend-generated file download now (GET {exportPath}/export?…&format=…
 // -> apiBlob -> object-URL anchor click), not window.print(). Print styles stay.
@@ -65,12 +73,14 @@ export function ReportSheet({
         <div className="flex items-start justify-between border-b-2 border-brand-600 pb-4 mb-6">
           <div>
             <div className="text-xs uppercase tracking-widest text-slate-400">BeMediOn</div>
+            {/* Active company (setup_kantor.nama_kantor, carried in the session
+                via /auth/me — never a hardcoded constant again). */}
             <div className="text-lg font-semibold text-slate-800">
-              PT Median Sejahtera
+              {user?.nama_kantor || user?.id_kantor || "Perusahaan"}
             </div>
             {user && (
               <div className="text-xs text-slate-500 mt-0.5">
-                Kantor {user.id_kantor} · Cabang {user.id_cabang}
+                Kode company {user.id_kantor}
               </div>
             )}
           </div>
@@ -107,106 +117,9 @@ export function ReportTitle({ title, subtitle }: { title: string; subtitle?: str
   );
 }
 
-export interface ReportRow {
-  account_no: string;
-  account_name: string;
-  level: number;
-  is_group: boolean;
-  balance: number;
-  prev_balance?: number;
-}
-
-export function AccountTable({
-  rows,
-  showPrev,
-  showAccountNo = true,
-}: {
-  rows: ReportRow[];
-  showPrev: boolean;
-  showAccountNo?: boolean;
-}) {
-  // collapsed set keyed by account_no; groups are expanded by default (Odoo behaviour)
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const hiddenBelow: (r: ReportRow, i: number) => boolean = () => false;
-
-  const visible: ReportRow[] = [];
-  let hideFromLevel = Infinity;
-  for (const r of rows) {
-    if (r.level > hideFromLevel) continue;
-    if (r.level < hideFromLevel) hideFromLevel = Infinity;
-    visible.push(r);
-    if (r.is_group && collapsed.has(r.account_no)) hideFromLevel = r.level;
-  }
-  void hiddenBelow;
-
-  function toggle(no: string) {
-    setCollapsed((s) => {
-      const n = new Set(s);
-      n.has(no) ? n.delete(no) : n.add(no);
-      return n;
-    });
-  }
-
-  return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200">
-          <th className="text-left py-1.5 font-medium">
-            {showAccountNo ? "Perkiraan" : ""}
-          </th>
-          <th className="text-right py-1.5 font-medium">Saldo</th>
-          {showPrev && <th className="text-right py-1.5 font-medium">Saldo Awal</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {visible.map((r) => {
-          const bold = r.is_group;
-          return (
-            <tr
-              key={r.account_no}
-              className={`border-b border-slate-100 ${bold ? "bg-slate-50/60" : ""}`}
-            >
-              <td className="py-1.5" style={{ paddingLeft: `${r.level * 1.25}rem` }}>
-                <span className="flex items-center gap-1">
-                  {r.is_group ? (
-                    <button
-                      onClick={() => toggle(r.account_no)}
-                      className="text-slate-400 hover:text-slate-700 -ml-4"
-                      aria-label="expand"
-                    >
-                      {collapsed.has(r.account_no) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                    </button>
-                  ) : (
-                    <span className="w-3.5 -ml-4" />
-                  )}
-                  <span className={bold ? "font-semibold text-slate-800" : "text-slate-700"}>
-                    {r.account_name}
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-mono ml-1">{r.account_no}</span>
-                </span>
-              </td>
-              <td className={`text-right font-mono tabular-nums py-1.5 ${bold ? "font-semibold text-slate-800" : "text-slate-700"}`}>
-                {money(r.balance)}
-              </td>
-              {showPrev && (
-                <td className="text-right font-mono tabular-nums py-1.5 text-slate-500">
-                  {money(r.prev_balance ?? 0)}
-                </td>
-              )}
-            </tr>
-          );
-        })}
-        {visible.length === 0 && (
-          <tr>
-            <td colSpan={showPrev ? 3 : 2} className="py-6 text-center text-slate-400">
-              Tidak ada saldo pada periode ini.
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-  );
-}
+// (the old single-column AccountTable + its ReportRow type were replaced by
+// GLTable below — adjustment 2026-11-21, Neraca/Laba Rugi now read like the
+// general ledger with expandable journal lines)
 
 export function SummaryLine({
   label,
@@ -218,7 +131,7 @@ export function SummaryLine({
   label: string;
   value: number;
   prev?: number;
-  showPrev: boolean;
+  showPrev?: boolean;
   strong?: boolean;
 }) {
   return (
@@ -235,5 +148,222 @@ export function SummaryLine({
 export function FilterBar({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-3 mb-5 print:hidden">{children}</div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// GLTable — buku besar style (adjustment 2026-11-21). One row per account
+// with the screenshot's columns: Date | Partner | Currency stay blank on the
+// account row and hold its journal lines once expanded; Debit / Kredit is the
+// mutasi inside the inquiry window (1 Jan s/d tanggal), Saldo the cumulative
+// balance. Group accounts toggle children (as before); LEAF accounts toggle
+// lazily-fetched lines from /balance-sheet/lines or /profit-loss/lines.
+// ---------------------------------------------------------------------------
+
+export interface GLRow {
+  account_no: string;
+  account_name: string;
+  level: number;
+  is_group: boolean;
+  debit: number | null;
+  credit: number | null;
+  balance: number;
+}
+
+interface GLLines {
+  opening: number;
+  window_from: string;
+  rows: {
+    tanggal_transaksi: string;
+    kode_transaksi: string;
+    no_dokumen: string;
+    keterangan: string;
+    partner: string;
+    currency: string;
+    debit: number;
+    credit: number;
+    balance: number;
+  }[];
+  error?: string;
+}
+
+export function GLTable({
+  rows,
+  linesPath,
+  lineQuery,
+}: {
+  rows: GLRow[];
+  /** "/balance-sheet/lines" | "/profit-loss/lines" */
+  linesPath: string;
+  /** { as_of: "..." } (neraca) or { to: "..." } (laba rugi) */
+  lineQuery: Record<string, string>;
+}) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // group rows
+  const [openLeaf, setOpenLeaf] = useState<Set<string>>(new Set());   // leaf -> journal lines
+  const [lines, setLines] = useState<Record<string, GLLines | "loading">>({});
+
+  const toggleGroup = (no: string) =>
+    setCollapsed((s) => {
+      const n = new Set(s);
+      if (n.has(no)) n.delete(no); else n.add(no);
+      return n;
+    });
+
+  const toggleLeaf = (no: string) => {
+    const opening = !openLeaf.has(no);
+    setOpenLeaf((s) => {
+      const n = new Set(s);
+      if (opening) n.add(no); else n.delete(no);
+      return n;
+    });
+    if (opening && !lines[no]) {
+      setLines((p) => ({ ...p, [no]: "loading" }));
+      api(linesPath, { query: { account_no: no, ...lineQuery } })
+        .then((d) => setLines((p) => ({ ...p, [no]: d as GLLines })))
+        .catch((e: any) =>
+          setLines((p) => ({
+            ...p,
+            [no]: { opening: 0, window_from: "", rows: [], error: e?.message || "Gagal memuat baris jurnal" },
+          })),
+        );
+    }
+  };
+
+  const visible: GLRow[] = [];
+  let hideFromLevel = Infinity;
+  for (const r of rows) {
+    if (r.level > hideFromLevel) continue;
+    if (r.level < hideFromLevel) hideFromLevel = Infinity;
+    visible.push(r);
+    if (r.is_group && collapsed.has(r.account_no)) hideFromLevel = r.level;
+  }
+
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200">
+          <th className="text-left py-1.5 font-medium">Perkiraan</th>
+          <th className="text-left py-1.5 font-medium w-24">Tanggal</th>
+          <th className="text-left py-1.5 font-medium">Partner</th>
+          <th className="text-left py-1.5 font-medium w-16">Mata Uang</th>
+          <th className="text-right py-1.5 font-medium w-32">Debit</th>
+          <th className="text-right py-1.5 font-medium w-32">Kredit</th>
+          <th className="text-right py-1.5 font-medium w-32">Saldo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {visible.map((r) => {
+          const bold = r.is_group;
+          return (
+            <Fragment key={r.account_no}>
+              <tr className={`border-b border-slate-100 ${bold ? "bg-slate-50/60" : ""}`}>
+                <td className="py-1.5" style={{ paddingLeft: `${0.35 + r.level * 1.25}rem` }}>
+                  <span className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => (bold ? toggleGroup(r.account_no) : toggleLeaf(r.account_no))}
+                      className="text-slate-400 hover:text-slate-700"
+                      aria-label={bold ? "buka akun induk" : "lihat baris jurnal"}
+                    >
+                      {bold
+                        ? collapsed.has(r.account_no)
+                          ? <ChevronRight size={14} />
+                          : <ChevronDown size={14} />
+                        : openLeaf.has(r.account_no)
+                          ? <ChevronDown size={14} />
+                          : <ChevronRight size={14} />}
+                    </button>
+                    <span className={bold ? "font-semibold text-slate-800" : "text-slate-700"}>
+                      {r.account_name}
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono ml-1">{r.account_no}</span>
+                  </span>
+                </td>
+                <td /><td /><td />
+                <td className="text-right font-mono tabular-nums py-1.5 text-slate-500">{moneyCell(r.debit)}</td>
+                <td className="text-right font-mono tabular-nums py-1.5 text-slate-500">{moneyCell(r.credit)}</td>
+                <td className={`text-right font-mono tabular-nums py-1.5 font-semibold ${r.balance < 0 ? "text-red-600" : bold ? "text-slate-800" : "text-slate-700"}`}>
+                  {money(r.balance)}
+                </td>
+              </tr>
+              {!bold && openLeaf.has(r.account_no) && (
+                <GLLines parentLevel={r.level} data={lines[r.account_no]} />
+              )}
+            </Fragment>
+          );
+        })}
+        {visible.length === 0 && (
+          <tr>
+            <td colSpan={7} className="py-6 text-center text-slate-400">
+              Tidak ada saldo atau mutasi pada rentang ini.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+// Journal lines of one leaf account: an implicit "Saldo awal" row (the
+// cumulative balance BEFORE the window) followed by the lines themselves —
+// running Saldo already includes the opening, so the last line's Saldo always
+// equals the account row's Saldo.
+function GLLines({ parentLevel, data }: { parentLevel: number; data?: GLLines | "loading" }) {
+  const pad = { paddingLeft: `${1.6 + (parentLevel + 1) * 1.25}rem` };
+  if (!data || data === "loading") {
+    return (
+      <tr className="bg-slate-50/40">
+        <td colSpan={7} className="py-2 text-xs text-slate-400" style={pad}>
+          <Loader2 size={13} className="inline animate-spin mr-1" /> Memuat baris jurnal…
+        </td>
+      </tr>
+    );
+  }
+  if (data.error) {
+    return (
+      <tr className="bg-red-50">
+        <td colSpan={7} className="py-2 text-xs text-red-700" style={pad}>{data.error}</td>
+      </tr>
+    );
+  }
+  return (
+    <>
+      {data.opening !== 0 && (
+        <tr className="border-b border-slate-100 bg-slate-50/40 text-xs text-slate-500">
+          <td className="py-1" style={pad}>Saldo awal sebelum {data.window_from}</td>
+          <td /><td /><td />
+          <td className="text-right font-mono tabular-nums py-1" />
+          <td className="text-right font-mono tabular-nums py-1" />
+          <td className={`text-right font-mono tabular-nums py-1 ${data.opening < 0 ? "text-red-600" : ""}`}>
+            {money(data.opening)}
+          </td>
+        </tr>
+      )}
+      {data.rows.length === 0 && (
+        <tr className="bg-slate-50/40">
+          <td colSpan={7} className="py-2 text-xs text-slate-400" style={pad}>
+            Tidak ada mutasi pada rentang ini.
+          </td>
+        </tr>
+      )}
+      {data.rows.map((l, i) => (
+        <tr key={i} className="border-b border-slate-50 text-xs text-slate-600">
+          <td className="py-1" style={pad}>
+            {l.partner || l.keterangan || l.no_dokumen}
+            {l.no_dokumen && (
+              <span className="font-mono text-[10px] text-slate-400 ml-1.5">{l.no_dokumen}</span>
+            )}
+          </td>
+          <td className="py-1 whitespace-nowrap">{tglPendek(l.tanggal_transaksi)}</td>
+          <td className="py-1">{l.partner || <span className="text-slate-300">—</span>}</td>
+          <td className="py-1">{l.currency}</td>
+          <td className="text-right font-mono tabular-nums py-1">{l.debit ? money(l.debit) : "0.00"}</td>
+          <td className="text-right font-mono tabular-nums py-1">{l.credit ? money(l.credit) : "0.00"}</td>
+          <td className={`text-right font-mono tabular-nums py-1 ${l.balance < 0 ? "text-red-600" : "text-slate-700"}`}>
+            {money(l.balance)}
+          </td>
+        </tr>
+      ))}
+    </>
   );
 }

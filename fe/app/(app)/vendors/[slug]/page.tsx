@@ -4,6 +4,7 @@
 import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
 import { idFromSlug } from "@/lib/slug";
+import { VENDOR_FORM_FIELDS } from "../fields";
 
 export default function VendorDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -17,6 +18,8 @@ export default function VendorDetailPage() {
       documentsPath={`/vendors/${encodeURIComponent(id)}/documents`}
       titleKey="nama_vendor"
       codeKey="id_vendor"
+      table="vendor"
+      formFields={VENDOR_FORM_FIELDS}
       sections={[
         {
           title: "Alamat",

@@ -37,7 +37,13 @@ export interface FieldDef {
     map: Record<string, { path: string; value: string; label: string }>;
   };
   hideInForm?: boolean;
+  // Render only while ANOTHER field holds one of these values (e.g. the stock
+  // fields of the item form only make sense for ItemType = Inventory Part).
+  showIf?: { field: string; in: string[] };
   readOnly?: boolean;
+  // Field hanya relevan saat merekam yang SUDAH ada (mis. "Stok Saat Ini" —
+  // ubahnya memicu Item Adjustment otomatis di BE, mustahil waktu create).
+  editOnly?: boolean;
   // Field is derived automatically (line-item / grand totals). The form shows
   // it read-only with an "otomatis" hint — the BE recomputes it server-side as
   // the single source of truth, so manual entry is not honored.
@@ -56,6 +62,27 @@ export function spKeyToCol(key: string): string {
     .replace(/^(ID)(?=[A-Z][a-z])/, "id_")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase();
+}
+
+// Prefill map for edit forms (list dialog AND RecordDetail inline edit):
+// candidates = explicit dataKey, the backend params.py mirror map (fe/lib/keymap
+// — e.g. ItemName -> nama_item), the naive camel guess, then the raw key.
+export function buildEditValues(
+  formFields: FieldDef[],
+  row: any,
+  table?: string,
+): Record<string, string> {
+  const init: Record<string, string> = {};
+  for (const f of formFields) {
+    const candidates = [f.dataKey, fieldCol(f.key, table), spKeyToCol(f.key), f.key];
+    let v: any;
+    for (const col of candidates) {
+      if (col && row[col] !== undefined && row[col] !== null) { v = row[col]; break; }
+    }
+    if (v !== undefined) init[f.key] = String(v);
+    if (f.type === "checkbox") init[f.key] = String(Number(v ?? 1));
+  }
+  return init;
 }
 
 // refCode option lists stay eager (refs are tiny). optionsFrom sources are NOT
@@ -85,17 +112,21 @@ export function FormRenderer({
   values,
   setValues,
   row,
+  editing,
 }: {
   fields: FieldDef[];
   values: Record<string, string>;
   setValues: (v: Record<string, string>) => void;
   row?: any | null; // row being edited, best-effort prefill label source for SearchSelect
+  editing?: boolean; // true saat edit record (bukan create) — unlock field editOnly
 }) {
   const refOpts = useOptions(fields);
   return (
     <div className="grid grid-cols-2 gap-3">
       {fields.map((f) => {
         if (f.hideInForm) return null;
+        if (f.editOnly && !editing) return null;
+        if (f.showIf && !f.showIf.in.includes((values[f.showIf.field] ?? "").trim())) return null;
         const span = f.half ? "" : "col-span-2";
         const val = values[f.key] ?? "";
         const set = (v: string) => setValues({ ...values, [f.key]: v });
@@ -339,43 +370,10 @@ export function EntityCrudPage({
   };
 
   const openEdit = (row: any) => {
-    const init: Record<string, string> = {};
-    for (const f of formFields) {
-      // candidates: explicit dataKey, then the backend params.py mirror map
-      // (fe/lib/keymap — e.g. ItemName -> nama_item), then the naive camel guess
-      const candidates = [f.dataKey, fieldCol(f.key, table), spKeyToCol(f.key), f.key];
-      let v: any;
-      for (const col of candidates) {
-        if (col && row[col] !== undefined && row[col] !== null) { v = row[col]; break; }
-      }
-      if (v !== undefined) init[f.key] = String(v);
-      if (f.type === "checkbox") init[f.key] = String(Number(v ?? 1));
-    }
-    setValues(init);
+    setValues(buildEditValues(formFields, row, table));
     setEditing(row);
     setFormOpen(true);
   };
-
-  // Deep link dari tombol "Edit" halaman record (/customers/00001-xxx →
-  // /customers?edit=00001): ambil row penuh via GET {apiPath}/{id} lalu buka
-  // dialog edit.effUpdate ikut jadi dep karena level RBAC load-nya async.
-  useEffect(() => {
-    const target = new URLSearchParams(window.location.search).get("edit");
-    if (!target || !effUpdate) return;
-    (async () => {
-      try {
-        const d = await api(`${apiPath}/${encodeURIComponent(target)}`);
-        const row = (d.rows || [])[0];
-        if (row) openEdit(row);
-        else setError(`Record ${target} tidak ditemukan.`);
-      } catch (e: any) {
-        setError(e.message);
-      } finally {
-        window.history.replaceState(null, "", window.location.pathname);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiPath, effUpdate]);
 
   async function save() {
     setBusy(true);
@@ -538,9 +536,22 @@ export function EntityCrudPage({
                     </Button>
                   )}
                   {effUpdate && (
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
-                      <Pencil size={13} className="inline -mt-0.5" />
-                    </Button>
+                    // Entity dengan halaman record (detailBase): edit terjadi di
+                    // slug page (inline), bukan dialog list — pencil hanya
+                    // membawa ke sana dengan ?edit=1 supaya mode edit aktif.
+                    detailBase && rowId ? (
+                      <Link
+                        href={`${recordHref(detailBase, rowId, detailNameKey ? row[detailNameKey] : undefined)}?edit=1`}
+                      >
+                        <Button size="sm" variant="ghost" title="Edit di halaman item">
+                          <Pencil size={13} className="inline -mt-0.5" />
+                        </Button>
+                      </Link>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
+                        <Pencil size={13} className="inline -mt-0.5" />
+                      </Button>
+                    )
                   )}
                   {effDelete && (
                     <Button size="sm" variant="ghost" onClick={() => remove(row)}>
@@ -570,7 +581,7 @@ export function EntityCrudPage({
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} title={editing ? `Edit ${title}` : `Tambah ${title}`} wide>
         {/* row=editing lets SearchSelect prefills show decorated names from the list row */}
-        <FormRenderer fields={formFields} values={values} setValues={setValues} row={editing} />
+        <FormRenderer fields={formFields} values={values} setValues={setValues} row={editing} editing={Boolean(editing)} />
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setFormOpen(false)}>
             Batal

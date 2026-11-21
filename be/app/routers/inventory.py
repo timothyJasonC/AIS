@@ -72,7 +72,7 @@ async def stock_by_item(
     the pre-stock-engine contract — so the view is complete either way."""
     kantor, cabang = ctx(user)
     qb = await get_table("qty_item_by_warehouse")
-    conds = [qb.c.id_kantor == kantor, qb.c.id_cabang == cabang]
+    conds = [qb.c.id_kantor == kantor]
     if id_item:
         conds.append(qb.c.id_item == id_item)
     latest = (
@@ -85,7 +85,7 @@ async def stock_by_item(
     rows = []
     res = await session.execute(
         select(qb).where(
-            qb.c.id_kantor == kantor, qb.c.id_cabang == cabang,
+            qb.c.id_kantor == kantor,
             qb.c.id_item == latest.c.id_item,
             qb.c.id_warehouse == latest.c.id_warehouse,
             qb.c.tanggal_transaksi == latest.c.max_tgl,
@@ -98,7 +98,7 @@ async def stock_by_item(
     covered = {r["id_item"] for r in rows}
 
     ob = await get_table("item_opening_balance")
-    oconds = [ob.c.id_kantor == kantor, ob.c.id_cabang == cabang, ob.c.flag_data == 1]
+    oconds = [ob.c.id_kantor == kantor, ob.c.flag_data == 1]
     if id_item:
         oconds.append(ob.c.id_item == id_item)
     ob_latest = (
@@ -109,7 +109,7 @@ async def stock_by_item(
     )
     res = await session.execute(
         select(ob).where(
-            ob.c.id_kantor == kantor, ob.c.id_cabang == cabang, ob.c.flag_data == 1,
+            ob.c.id_kantor == kantor, ob.c.flag_data == 1,
             ob.c.id_item == ob_latest.c.id_item,
             ob.c.id_warehouse == ob_latest.c.id_warehouse,
             ob.c.tanggal == ob_latest.c.max_tgl,
@@ -168,7 +168,7 @@ async def stock_ledger(
     qb = await get_table("qty_item_by_warehouse")
     res = await session.execute(
         select(qb).where(
-            qb.c.id_kantor == kantor, qb.c.id_cabang == cabang,
+            qb.c.id_kantor == kantor,
             qb.c.id_item == id_item, qb.c.id_warehouse == id_warehouse,
         ).order_by(qb.c.tanggal_transaksi, qb.c.id_warehouse)
     )
@@ -177,7 +177,7 @@ async def stock_ledger(
     ihdr = (await session.execute(
         select(itbl.c.nama_item, itbl.c.item_unit, itbl.c.current_qty,
                itbl.c.current_price, itbl.c.current_total)
-        .where(itbl.c.id_kantor == kantor, itbl.c.id_cabang == cabang,
+        .where(itbl.c.id_kantor == kantor,
                itbl.c.id_item == id_item)
     )).first()
     rows = await _decorate_stock_rows(session, kantor, list(rows))
@@ -209,7 +209,7 @@ async def stock_by_warehouse(
     qb = await get_table("qty_item_by_warehouse")
     res = await session.execute(
         select(qb).where(
-            qb.c.id_kantor == kantor, qb.c.id_cabang == cabang,
+            qb.c.id_kantor == kantor,
             qb.c.id_item == id_item, qb.c.id_warehouse == id_warehouse,
             qb.c.tanggal_transaksi == datetime.date.fromisoformat(tanggal),
         )

@@ -168,7 +168,6 @@ export default function UsersPage() {
               <th className="px-3 py-2.5 font-medium">Nama Lengkap</th>
               <th className="px-3 py-2.5 font-medium">Role</th>
               <th className="px-3 py-2.5 font-medium">Kantor</th>
-              <th className="px-3 py-2.5 font-medium">Cabang</th>
               <th className="px-3 py-2.5 font-medium">Dibuat</th>
               <th className="px-3 py-2.5 font-medium text-right">Aksi</th>
             </tr>
@@ -189,7 +188,6 @@ export default function UsersPage() {
                   <Badge tone={r.role === "admin" ? "green" : "slate"}>{r.role}</Badge>
                 </td>
                 <td className="px-3 py-2 font-mono">{r.id_kantor}</td>
-                <td className="px-3 py-2 font-mono">{r.id_cabang}</td>
                 <td className="px-3 py-2">{formatCell(r.created_at)}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
                   <Button size="sm" variant="secondary" onClick={() => openAccess(r)} title="Hak akses modul">

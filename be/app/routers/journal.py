@@ -19,9 +19,11 @@ Scoped to the token's cabang (master_transaksi has no id_kantor):
                          headers. Deliberately NO period gate: opening-balance
                          entries are dated BEFORE the open EOM window by design
                          (Odoo does the same with its opening journal).
-  DELETE /journal/{no_package}?kode=        void (status_transaksi=0) a manual
-                         journal — only JU/OB codes or MJE-* packages, so
-                         document-driven journals can never be wiped here.
+  DELETE /journal/{no_package}            void (status_transaksi=0) — since the
+                         2026-11-21 adjustment ONLY RVL-* reversal packages may
+                         be deleted here (that is the undo path for a reverse).
+                         Real journals are never deleted: use POST .../reverse,
+                         which keeps the original visible with status 2.
 """
 import io as _io
 import secrets
@@ -76,7 +78,7 @@ async def journal_list(
 ):
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
-    conds = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1]
+    conds = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1]
     if date_from:
         conds.append(mt.c.tanggal_transaksi >= date.fromisoformat(date_from))
     if date_to:
@@ -118,7 +120,7 @@ async def journal_codes(
     _, cabang = ctx(user)
     mt = await get_table("master_transaksi")
     res = await session.execute(
-        select(mt.c.kode_transaksi).where(mt.c.id_cabang == cabang, mt.c.status_transaksi == 1)
+        select(mt.c.kode_transaksi).where(mt.c.id_kantor == kantor, mt.c.status_transaksi == 1)
         .group_by(mt.c.kode_transaksi).order_by(mt.c.kode_transaksi)
     )
     return {"rows": [{"kode": r._mapping.kode_transaksi} for r in res]}
@@ -139,14 +141,14 @@ async def journal_entry_detail(
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
     seed = (await session.execute(
-        select(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package,
+        select(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == no_package,
                          mt.c.status_transaksi == 1)
     )).first()
     if seed is None:
         raise HTTPException(status_code=404, detail="journal entry not found")
     s = seed._mapping
     dok = str(s.no_dokumen or "").strip()
-    conds = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+    conds = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
              mt.c.kode_transaksi == s.kode_transaksi]
     if dok:
         conds += [mt.c.no_dokumen == dok, mt.c.tanggal_transaksi == s.tanggal_transaksi]
@@ -170,12 +172,12 @@ async def journal_entry_detail(
     reversed_by = ""
     if not reversed_of:
         rev_row = (await session.execute(
-            select(mt.c.no_package).where(mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+            select(mt.c.no_package).where(mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
                                           mt.c.no_package_reverse == no_package)
             .limit(1))).first()
         if rev_row is None:  # mirror legs may already be voided; also check status 2
             rev_row = (await session.execute(
-                select(mt.c.no_package).where(mt.c.id_cabang == cabang,
+                select(mt.c.no_package).where(mt.c.id_kantor == kantor,
                                               mt.c.no_package_reverse == no_package)
                 .limit(1))).first()
         reversed_by = str(rev_row._mapping.no_package if rev_row else "")
@@ -266,13 +268,13 @@ async def journal_create(
     mt = await get_table("master_transaksi")
     pkg = await _next_package(session, kantor)
     base_reg = int(await session.scalar(
-        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_cabang == cabang)
+        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_kantor == kantor)
     ) or 0)
     now = datetime.now()
     userid, username = user.get("sub", ""), user.get("fullname", "")
     for i, (d, c, nominal, ln_ket) in enumerate(clean_lines, start=1):
         await session.execute(insert(mt).values(
-            id_cabang=cabang, flag_status=0, userid=userid, username=username,
+            id_kantor=kantor, id_cabang=cabang, flag_status=0, userid=userid, username=username,
             tanggal_transaksi=tgl, reg_no=base_reg + i, no_package=pkg,
             no_package_reverse="", kode_transaksi=kode,
             no_account_debit="", no_account_credit="",
@@ -287,19 +289,25 @@ async def journal_create(
 @router.delete("/journal/{no_package}")
 async def journal_delete(
     no_package: str,
-    kode: str = Query(...),
+    kode: str = Query("", description="deprecated — tidak dipakai lagi"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    """Jurnal TIDAK BOLEH dihapus (adjustment 2026-11-21) — pembatalan jurnal
+    lewat POST /journal/{pkg}/reverse, yang menyisakan jejak audit. Endpoint ini
+    hanya tersisa sebagai UNDO reverse: hapus paket RVL-* memunculkan kembali
+    jurnal aslinya (status 2 -> 1) persis seperti reverse yang tidak pernah
+    terjadi."""
     _, cabang = ctx(user)
-    if kode not in MANUAL_CODES and not no_package.startswith("MJE-"):
+    if not no_package.startswith("RVL-"):
         raise HTTPException(
             status_code=400,
-            detail="hanya jurnal manual (JU/OB atau paket MJE-xxxxx) yang bisa dihapus dari sini",
+            detail="jurnal tidak boleh dihapus — gunakan Reverse (entri cermin). "
+                   "Hanya paket reversal RVL-* yang bisa dihapus untuk membatalkan sebuah reverse.",
         )
     mt = await get_table("master_transaksi")
     res = await session.execute(
-        update(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package)
+        update(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == no_package)
         .values(status_transaksi=0, delete_user=user.get("sub", ""), delete_date=datetime.now())
     )
     if not res.rowcount:
@@ -310,12 +318,12 @@ async def journal_delete(
     if no_package.startswith("RVL-"):
         orig = (str((await session.execute(
             select(mt.c.no_package_reverse).where(
-                mt.c.id_cabang == cabang, mt.c.no_package == no_package)
+                mt.c.id_kantor == kantor, mt.c.no_package == no_package)
             .limit(1)))
             .scalar() or "")).strip()
         if orig:
             await session.execute(
-                update(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == orig,
+                update(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == orig,
                                  mt.c.status_transaksi == 2)
                 .values(status_transaksi=1, no_package_reverse="",
                         update_user=user.get("sub", ""), update_date=datetime.now())
@@ -349,7 +357,7 @@ async def journal_reverse(
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
     legs = (await session.execute(
-        select(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package,
+        select(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == no_package,
                          mt.c.status_transaksi == 1)
     )).all()
     if not legs:
@@ -368,7 +376,7 @@ async def journal_reverse(
 
     pkg = await next_package(session, kantor, "RVLN", "RVL")
     base_reg = int(await session.scalar(
-        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_cabang == cabang)
+        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_kantor == kantor)
     ) or 0)
     now = datetime.now()
     userid, username = user.get("sub", ""), user.get("fullname", "")
@@ -376,7 +384,7 @@ async def journal_reverse(
         m = r._mapping
         base_reg += 1
         await session.execute(insert(mt).values(
-            id_cabang=cabang, flag_status=0, userid=userid, username=username,
+            id_kantor=kantor, id_cabang=cabang, flag_status=0, userid=userid, username=username,
             tanggal_transaksi=m.tanggal_transaksi, reg_no=base_reg, no_package=pkg,
             no_package_reverse=no_package, kode_transaksi=m.kode_transaksi,
             no_account_debit="", no_account_credit="",
@@ -386,7 +394,7 @@ async def journal_reverse(
             status_transaksi=1, create_date=now, create_user=userid,
         ))
     await session.execute(
-        update(mt).where(mt.c.id_cabang == cabang, mt.c.no_package == no_package,
+        update(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == no_package,
                          mt.c.status_transaksi == 1)
         .values(status_transaksi=2, no_package_reverse=pkg,
                 update_user=userid, update_date=now)
@@ -445,7 +453,7 @@ async def journal_export(
 ):
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
-    conds = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1]
+    conds = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1]
     if date_from:
         conds.append(mt.c.tanggal_transaksi >= date.fromisoformat(date_from))
     if date_to:
@@ -572,14 +580,14 @@ async def journal_import_preview(
             if pkg:
                 dup = await session.scalar(
                     select(func.count()).select_from(mt).where(
-                        mt.c.id_cabang == cabang, mt.c.no_package == pkg,
+                        mt.c.id_kantor == kantor, mt.c.no_package == pkg,
                         mt.c.status_transaksi == 1)
                 ) or 0
                 if dup:
                     action, _ = "skip", errs.append(
                         f"paket {pkg} sudah diposting — dilewati (guard anti dobel-posting)")
             if action == "error" and not errs:
-                same = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1,
+                same = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
                         mt.c.kode_transaksi == kode, mt.c.tanggal_transaksi == tgl,
                         mt.c.acc_debit == d, mt.c.acc_credit == c, mt.c.nominal == nominal]
                 same.append(mt.c.no_dokumen == dok if dok else mt.c.no_dokumen.is_(None))
@@ -620,7 +628,7 @@ async def journal_import_commit(
     kantor, cabang = ctx(user)
     mt = await get_table("master_transaksi")
     base_reg = int(await session.scalar(
-        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_cabang == cabang)
+        select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_kantor == kantor)
     ) or 0)
     groups: dict[str, dict] = {}
     for r in job["rows"]:
@@ -638,7 +646,7 @@ async def journal_import_commit(
                 if pkg:
                     dup = await session.scalar(
                         select(func.count()).select_from(mt).where(
-                            mt.c.id_cabang == cabang, mt.c.no_package == pkg,
+                            mt.c.id_kantor == kantor, mt.c.no_package == pkg,
                             mt.c.status_transaksi == 1)
                     ) or 0
                     if dup:
@@ -649,7 +657,7 @@ async def journal_import_commit(
                 for v in g["rows"]:
                     base_reg += 1
                     await session.execute(insert(mt).values(
-                        id_cabang=cabang, flag_status=0, userid=userid, username=username,
+                        id_kantor=kantor, id_cabang=cabang, flag_status=0, userid=userid, username=username,
                         tanggal_transaksi=v["tgl"], reg_no=base_reg, no_package=pkg,
                         no_package_reverse="", kode_transaksi=v["kode"],
                         no_account_debit="", no_account_credit="",

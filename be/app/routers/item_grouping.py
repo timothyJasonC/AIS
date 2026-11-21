@@ -92,7 +92,7 @@ ACC_PAIRS = (
 async def _master_row(session, kantor: str, cabang: str, ident: str):
     tbl = await get_table(TABLE)
     return (await session.execute(
-        select(tbl).where(tbl.c.id_kantor == kantor, tbl.c.id_cabang == cabang,
+        select(tbl).where(tbl.c.id_kantor == kantor,
                           tbl.c[ID_COL] == ident, tbl.c.status_data == 1)
     )).first()
 
@@ -352,9 +352,9 @@ async def details_by_item(
                mst.c.unit.label("master_unit"), mst.c.deskripsi,
                mst.c.status_aktif, mst.c.status_otorisasi)
         .select_from(dtl.join(mst, dtl.c[ID_COL] == mst.c[ID_COL]))
-        .where(dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+        .where(dtl.c.id_kantor == kantor,
                dtl.c.id_item == id_item,
-               mst.c.id_kantor == kantor, mst.c.id_cabang == cabang,
+               mst.c.id_kantor == kantor,
                mst.c.status_data == 1)
         .order_by(dtl.c[ID_COL])
     )
@@ -411,7 +411,7 @@ async def details_add(
     dtl = await get_table(DETAIL)
     dup = await session.scalar(
         select(func.count()).select_from(dtl).where(
-            dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+            dtl.c.id_kantor == kantor,
             dtl.c[ID_COL] == row_id, dtl.c.id_item == id_item)
     )
     if dup:
@@ -457,7 +457,7 @@ async def details_update(
     if not values:
         raise ApiLogicError("tidak ada field yang mau diubah (quantity/unit)")
     dtl = await get_table(DETAIL)
-    where = [dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+    where = [dtl.c.id_kantor == kantor,
              dtl.c[ID_COL] == row_id, dtl.c.id_item == id_item]
     row = (await session.execute(select(dtl).where(*where))).first()
     if row is None:
@@ -480,7 +480,7 @@ async def details_delete_one(
     await _require_mutable_master(session, kantor, cabang, row_id)
     dtl = await get_table(DETAIL)
     res = await session.execute(
-        dtl.delete().where(dtl.c.id_kantor == kantor, dtl.c.id_cabang == cabang,
+        dtl.delete().where(dtl.c.id_kantor == kantor,
                            dtl.c[ID_COL] == row_id, dtl.c.id_item == id_item)
     )
     if not res.rowcount:

@@ -263,8 +263,6 @@ async def update_row(session, table: str, id_col: str, ident: str, values: dict,
     kantor, cabang = ctx(user)
     ident_col = ident_col or id_col
     where = [tbl.c.id_kantor == kantor, tbl.c[ident_col] == ident, tbl.c.status_data == 1]
-    if cabang_scoped and "id_cabang" in tbl.c:
-        where.append(tbl.c.id_cabang == cabang)
     if extra_where:
         where.extend(extra_where)
     row = (await session.execute(select(tbl).where(*where))).first()
@@ -290,8 +288,6 @@ async def soft_delete(session, table: str, id_col: str, ident: str, user: dict,
     tbl = await get_table(table)
     kantor, cabang = ctx(user)
     where = [tbl.c.id_kantor == kantor, tbl.c[id_col] == ident, tbl.c.status_data == 1]
-    if cabang_scoped and "id_cabang" in tbl.c:
-        where.append(tbl.c.id_cabang == cabang)
     if extra_where:
         where.extend(extra_where)
     row = (await session.execute(select(tbl).where(*where))).first()
@@ -314,8 +310,6 @@ async def set_authorized(session, table: str, id_col: str, ident: str, user: dic
     tbl = await get_table(table)
     kantor, cabang = ctx(user)
     where = [tbl.c.id_kantor == kantor, tbl.c[id_col] == ident, tbl.c.status_data == 1]
-    if cabang_scoped and "id_cabang" in tbl.c:
-        where.append(tbl.c.id_cabang == cabang)
     if extra_where:
         where.extend(extra_where)
     row = (await session.execute(select(tbl).where(*where))).first()
@@ -342,7 +336,7 @@ async def list_rows(session, table: str, kantor: str, cabang: str, *,
                     search_pairs: list[tuple[str, str]],
                     only_authorized: bool | None = None,
                     hide_inactive: bool = True,
-                    cabang_scoped: bool = True,
+                    cabang_scoped: bool = True,  # DEPRECATED: ignored (sesi 25)
                     extra_where=None,
                     order_by: str | None = None,
                     columns: tuple[str, ...] | list[str] | None = None,
@@ -353,6 +347,11 @@ async def list_rows(session, table: str, kantor: str, cabang: str, *,
     `columns` slims the SELECT down to the columns the list view actually
     renders (unknown names are skipped); None = full row. Pagination is
     1-based; returns the envelope {"rows", "total", "page", "page_size"}.
+
+    MULTI-COMPANY (sesi 25): scoping is company-level ONLY. `cabang` /
+    `cabang_scoped` are accepted for call-site compatibility but no longer
+    filter anything — id_cabang survives purely as the creating-branch tag
+    written by insert_row (one branch in active use per company).
     """
     tbl = await get_table(table)
     conds = [tbl.c.id_kantor == kantor]
@@ -360,8 +359,6 @@ async def list_rows(session, table: str, kantor: str, cabang: str, *,
     # jangan filter soft-delete kalau kolomnya memang tidak ada
     if "status_data" in tbl.c:
         conds.append(tbl.c.status_data == 1)
-    if cabang_scoped and "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     if hide_inactive and "status_aktif" in tbl.c:
         conds.append(tbl.c.status_aktif == 1)
     if only_authorized is not None and "status_otorisasi" in tbl.c:
@@ -395,8 +392,6 @@ async def list_rows(session, table: str, kantor: str, cabang: str, *,
 async def list_details(session, table: str, id_col: str, ident: str, kantor: str, cabang: str) -> list[dict]:
     tbl = await get_table(table)
     conds = [tbl.c.id_kantor == kantor, tbl.c[id_col] == ident]
-    if "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     res = await session.execute(select(tbl).where(*conds))
     return [row_to_json(dict(r._mapping)) for r in res]
 
@@ -427,8 +422,6 @@ async def add_detail(session, table: str, id_col: str, ident: str, values: dict,
 async def clear_details(session, table: str, id_col: str, ident: str, kantor: str, cabang: str) -> int:
     tbl = await get_table(table)
     conds = [tbl.c.id_kantor == kantor, tbl.c[id_col] == ident]
-    if "id_cabang" in tbl.c:
-        conds.append(tbl.c.id_cabang == cabang)
     res = await session.execute(tbl.delete().where(*conds))
     return res.rowcount
 

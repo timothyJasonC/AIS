@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
 import { ItemGroupingCard } from "@/components/item_grouping_card";
 import { idFromSlug } from "@/lib/slug";
+import { ITEM_FORM_FIELDS } from "../fields";
 
 export default function ItemDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -18,7 +19,17 @@ export default function ItemDetailPage() {
       backLabel="Item"
       titleKey="nama_item"
       codeKey="id_item"
+      table="item"
+      formFields={ITEM_FORM_FIELDS}
       sections={[
+        {
+          title: "Stok (Service / Non-Inventory memang selalu 0)",
+          fields: [
+            { key: "current_qty", label: "Stok Sekarang", align: "right" },
+            { key: "current_price", label: "HPP Rata-rata", align: "right" },
+            { key: "current_total", label: "Nilai Stok", align: "right" },
+          ],
+        },
         {
           title: "Informasi Item",
           fields: [

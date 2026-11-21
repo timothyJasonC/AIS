@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.company import company_name
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.security import get_current_user
@@ -78,7 +79,7 @@ async def cashbook(
         raise ApiLogicError("'from' must be <= 'to'")
 
     mt = await get_table("master_transaksi")
-    active = [mt.c.id_cabang == cabang, mt.c.status_transaksi == 1]
+    active = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1]
     hits = or_(mt.c.acc_debit == acc["account_no"], mt.c.acc_credit == acc["account_no"])
 
     # opening: signed net (debit - credit) strictly before the window — two
@@ -127,7 +128,7 @@ async def cashbook(
     saldo_normal = round(awal, 2) if acc["normal"] != "C" else round(-awal, 2)
     return {
         "meta": {
-            "id_kantor": kantor, "id_cabang": cabang,
+            "id_kantor": kantor, "company_name": await company_name(session, kantor),
             "account_no": acc["account_no"], "account_name": acc["account_name"],
             "normal": acc["normal"],
             "from": lo.isoformat(), "to": hi.isoformat(),

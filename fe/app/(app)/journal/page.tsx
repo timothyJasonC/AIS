@@ -7,7 +7,7 @@
 // penyeimbang (mis. Modal Pemilik) — sama seperti "opening journal" Odoo,
 // tanggal boleh di luar jendela periode berjalan.
 
-import { Download, FileUp, NotebookPen, Plus, RotateCcw, Search, Trash2, Wand2, X } from "lucide-react";
+import { Download, FileUp, NotebookPen, Plus, RotateCcw, Search, Undo2, Wand2, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
@@ -419,18 +419,8 @@ export default function JournalPage() {
       .catch(() => {});
   }, []);
 
-  const remove = async (r: any) => {
-    if (!(await confirmAction({ title: "Hapus Jurnal", message: `Hapus jurnal ${r.no_package} (${r.kode_transaksi})?\nSemua baris GL-nya akan dibatalkan.`, confirmLabel: "Hapus", danger: true }))) return;
-    try {
-      await api(`/journal/${encodeURIComponent(r.no_package)}`, {
-        method: "DELETE",
-        query: { kode: r.kode_transaksi },
-      });
-      load();
-    } catch (e: any) {
-      setError(e.message);
-    }
-  };
+  // Jurnal tidak bisa dihapus (adjustment 2026-11-21) — satu-satunya cara
+  // membatalkan jurnal adalah reverse, sesuai permintaan user.
 
   // Reverse ala app lama (Pages/Transaction/Reverse.aspx): jurnal TIDAK dihapus,
   // tapi dibuat entri cermin (debit/kredit tertukar) — jejak audit tetap ada.
@@ -462,6 +452,8 @@ export default function JournalPage() {
           <p className="text-sm text-slate-500">
             Semua jurnal GL — otomatis dari dokumen (JINV/PINV/...) maupun input manual (JU/OB) — jadi satu.
             Klik baris untuk melihat rincian debit/kredit satu entri jurnal.
+            <b>Jurnal tidak bisa dihapus</b> — pembatalan lewat <b>Reverse</b> (jurnal manual) atau
+            Batal Otorisasi di dokumennya (jurnal dokumen).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -570,21 +562,11 @@ export default function JournalPage() {
                     {canW && isManual(r) && !String(r.no_package_reverse ?? "").trim() && (
                       <button
                         type="button"
-                        title="Reverse jurnal (buat entri cermin debit/kredit tertukar)"
+                        title="Reverse jurnal (buat entri cermin debit/kredit tertukar) — jurnal tidak bisa dihapus"
                         onClick={(e) => { e.stopPropagation(); reverse(r); }}
                         className="text-slate-400 hover:text-amber-600"
                       >
                         <RotateCcw size={15} />
-                      </button>
-                    )}
-                    {canW && isManual(r) && (
-                      <button
-                        type="button"
-                        title="Hapus jurnal manual"
-                        onClick={(e) => { e.stopPropagation(); remove(r); }}
-                        className="text-slate-400 hover:text-red-600"
-                      >
-                        <Trash2 size={15} />
                       </button>
                     )}
                   </span>
@@ -691,15 +673,19 @@ function EntryDetail({
     }
   };
 
-  const remove = async () => {
+  // Undo reverse: paket RVL-* yang sedang dibuka di sini adalah entri cermin;
+  // menghapusnya (satu-satunya DELETE yang masih diizinkan BE) mengaktifkan
+  // kembali jurnal aslinya — seperti reverse yang tidak pernah terjadi.
+  const undoReverse = async () => {
     const h = entry?.header;
     if (!h) return;
-    if (!(await confirmAction({ title: "Hapus Jurnal", message: `Hapus jurnal ${h.no_package} (${h.kode_transaksi})?\nSemua baris GL-nya akan dibatalkan.`, confirmLabel: "Hapus", danger: true }))) return;
+    if (!(await confirmAction({
+      title: "Batalkan Reversal",
+      message: `Batalkan reversal ${h.no_package}?\nJurnal asli ${h.reversed_of} akan aktif kembali.`,
+      confirmLabel: "Batalkan Reversal",
+    }))) return;
     try {
-      await api(`/journal/${encodeURIComponent(h.no_package)}`, {
-        method: "DELETE",
-        query: { kode: h.kode_transaksi },
-      });
+      await api(`/journal/${encodeURIComponent(h.no_package)}`, { method: "DELETE" });
       onClose();
       onChanged();
     } catch (e: any) {
@@ -791,9 +777,9 @@ function EntryDetail({
                 <RotateCcw size={14} className="inline -mt-0.5 mr-1" /> Reverse Jurnal
               </Button>
             )}
-            {canW && entry.header.manual && (
-              <Button variant="secondary" onClick={remove}>
-                <Trash2 size={14} className="inline -mt-0.5 mr-1" /> Hapus Jurnal
+            {canW && entry.header.reversed_of && String(entry.header.no_package).startsWith("RVL-") && (
+              <Button variant="secondary" onClick={undoReverse}>
+                <Undo2 size={14} className="inline -mt-0.5 mr-1" /> Batalkan Reversal
               </Button>
             )}
             <Button onClick={onClose}>Tutup</Button>
