@@ -58,7 +58,6 @@ export default function LoginPage() {
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? "Masuk..." : "Masuk"}
         </Button>
-        <p className="text-xs text-slate-400">Default: admin / admin123</p>
       </form>
     </div>
   );
