@@ -5,7 +5,7 @@ Every row of master_transaksi is a balanced pair (acc_debit + acc_credit +
 nominal), so custom journals can never unbalance the books — each line
 balances by construction and the Balance Sheet plug stays consistent.
 
-Scoped to the token's cabang (master_transaksi has no id_kantor):
+Scoped to the token's company (master_transaksi.id_kantor; id_cabang is a write-tag only):
   GET    /journal        newest-first list: from/to, kode, q (ket/no_dok/paket),
                          page/page_size; rows decorated with account names,
                          plus page totals (total_debit / total_kredit)
@@ -117,7 +117,7 @@ async def journal_codes(
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    _, cabang = ctx(user)
+    kantor, _ = ctx(user)
     mt = await get_table("master_transaksi")
     res = await session.execute(
         select(mt.c.kode_transaksi).where(mt.c.id_kantor == kantor, mt.c.status_transaksi == 1)
@@ -298,7 +298,7 @@ async def journal_delete(
     hanya tersisa sebagai UNDO reverse: hapus paket RVL-* memunculkan kembali
     jurnal aslinya (status 2 -> 1) persis seperti reverse yang tidak pernah
     terjadi."""
-    _, cabang = ctx(user)
+    kantor, _ = ctx(user)
     if not no_package.startswith("RVL-"):
         raise HTTPException(
             status_code=400,
@@ -512,7 +512,7 @@ async def journal_import_preview(
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    _, cabang = ctx(user)
+    kantor, _ = ctx(user)
     content = await file.read()
     try:
         grid = read_grid(file.filename, content)

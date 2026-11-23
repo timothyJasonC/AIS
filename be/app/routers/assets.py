@@ -124,7 +124,7 @@ async def _get_asset(session, kantor: str, cabang: str, asset_id: str):
     return dict(row._mapping)
 
 
-async def _depr_sums(session, cabang: str, ids: list[str]) -> dict[str, float]:
+async def _depr_sums(session, kantor: str, ids: list[str]) -> dict[str, float]:
     """SUM akumulasi penyusutan aktif (kumpulan pair DEPR) per aset — satu
     query grouped untuk seluruh halaman/preview."""
     if not ids:
@@ -170,7 +170,7 @@ async def _preview_rows(session, kantor: str, cabang: str, month: str,
                              fa.c.asset_status != "DISPOSED"))
     ))]
     ids = [a["id_fixed_assets"] for a in assets]
-    sums = await _depr_sums(session, cabang, ids)
+    sums = await _depr_sums(session, kantor, ids)
     done: set[str] = set()
     if ids:
         mt = await get_table("master_transaksi")
@@ -247,7 +247,7 @@ async def assets_list(
         columns=FA_COLS, order_by="id_fixed_assets",
         page=page, page_size=page_size,
     )
-    sums = await _depr_sums(session, cabang, [r["id_fixed_assets"] for r in data["rows"]])
+    sums = await _depr_sums(session, kantor, [r["id_fixed_assets"] for r in data["rows"]])
     for r in data["rows"]:
         _depr_state(r, sums.get(str(r["id_fixed_assets"]), 0.0))
     return data
@@ -318,7 +318,7 @@ async def asset_detail(
 ):
     kantor, cabang = ctx(user)
     row = await _get_asset(session, kantor, cabang, asset_id)
-    sums = await _depr_sums(session, cabang, [asset_id])
+    sums = await _depr_sums(session, kantor, [asset_id])
     _depr_state(row, sums.get(asset_id, 0.0))
     mt = await get_table("master_transaksi")
     history = [
@@ -1001,7 +1001,7 @@ async def asset_dispose(
     _check_acc(accounts, cash, "akun kas/bank penerima")
 
     acq = round(float(asset.get("acquisition_value") or 0), 2)
-    accumulated = round((await _depr_sums(session, cabang, [asset_id])).get(asset_id, 0.0), 2)
+    accumulated = round((await _depr_sums(session, kantor, [asset_id])).get(asset_id, 0.0), 2)
     book = round(acq - accumulated, 2)
     gain = round(price - book, 2)
     if gain == 0:

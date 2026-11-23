@@ -2,7 +2,7 @@
 
 Same single source of truth as routers/reports.py: every active
 `master_transaksi` leg is a balanced pair (acc_debit + acc_credit + nominal,
-status_transaksi=1), scoped to the token's cabang; COA leaves come from
+status_transaksi=1), scoped to the token's company (id_kantor); COA leaves come from
 `setup_gl_master` (status_data=1, header_status=0, id_kantor from ctx).
 
   GET  /reports/trial-balance?from=&to=   classic 3x(D/K) TB per leaf account:
@@ -119,7 +119,7 @@ async def _leaf_info(session, kantor: str, account: str) -> dict:
     }
 
 
-async def _leg_sums(session, cabang: str, lo, hi, extra_conds=()) -> tuple[dict, dict]:
+async def _leg_sums(session, kantor: str, lo, hi, extra_conds=()) -> tuple[dict, dict]:
     """Sum of active leg nominals per account inside [lo..hi] (both optional),
     returned as (debits keyed by acc_debit, credits keyed by acc_credit)."""
     mt = await get_table("master_transaksi")
@@ -175,8 +175,8 @@ async def build_trial_balance(
     """Pure report builder: same dict the JSON endpoint returns (the /export
     endpoint reuses it for the file — same shape as reports.py builders)."""
     leaves = await _coa_leaves(session, kantor)
-    awal_d, awal_c = ({}, {}) if lo is None else await _leg_sums(session, cabang, None, lo - dt.timedelta(days=1))
-    per_d, per_c = await _leg_sums(session, cabang, lo, hi)
+    awal_d, awal_c = ({}, {}) if lo is None else await _leg_sums(session, kantor, None, lo - dt.timedelta(days=1))
+    per_d, per_c = await _leg_sums(session, kantor, lo, hi)
     rows = _tb_rows(leaves, awal_d, awal_c, per_d, per_c)
 
     def total(key: str) -> float:
@@ -255,7 +255,7 @@ def _closing_cond(mt, year: int):
                 mt.c.status_transaksi == 1)
 
 
-async def _active_closing_legs(session, cabang: str, year: int) -> list:
+async def _active_closing_legs(session, kantor: str, year: int) -> list:
     mt = await get_table("master_transaksi")
     return (await session.execute(
         select(mt.c.no_package).where(mt.c.id_kantor == kantor, _closing_cond(mt, year))
@@ -310,7 +310,7 @@ async def _pnl_nets(session, kantor: str, cabang: str, year: int) -> tuple[list[
     lo, hi = dt.date(year, 1, 1), dt.date(year, 12, 31)
     leaves = await _coa_leaves(session, kantor)
     mt = await get_table("master_transaksi")
-    debits, credits = await _leg_sums(session, cabang, lo, hi,
+    debits, credits = await _leg_sums(session, kantor, lo, hi,
                                       extra_conds=[~_closing_cond(mt, year)])
     rows, nets = [], {}
     laba_rugi = 0.0
@@ -361,7 +361,7 @@ async def closing_preview(
 ):
     kantor, cabang = ctx(user)
     rows, _nets, laba_rugi = await _pnl_nets(session, kantor, cabang, year)
-    legs = await _active_closing_legs(session, cabang, year)
+    legs = await _active_closing_legs(session, kantor, year)
     return {
         "meta": {
             "id_kantor": kantor, "company_name": await company_name(session, kantor), "year": year,
@@ -390,7 +390,7 @@ async def closing_post(
     year = _parse_year(body.get("year"))
     retained_acc = str(body.get("retained_acc") or "3102").strip()
 
-    if await _active_closing_legs(session, cabang, year):
+    if await _active_closing_legs(session, kantor, year):
         raise ApiLogicError(
             f"Tahun {year} sudah ditutup (jurnal JCL-{year}) — unpost dulu")
 
