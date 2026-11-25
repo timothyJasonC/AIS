@@ -4,19 +4,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Package, Users, Truck, ShoppingCart, FileText, FilePlus2,
-  Car, Undo2, Boxes, ClipboardList, SlidersHorizontal, Building2, Warehouse,
-  Network, BookOpen, Percent, LogOut, ScrollText, UserCog, Ruler,
-  Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
-  NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark, Wrench, Layers,
-  ListChecks, CalendarClock, Tags, MapPin, IdCard, UserRoundCog, PackageSearch,
-  PiggyBank, Wallet, FolderTree, CalendarOff, ListTree, Gauge, Briefcase, PieChart,
+  Car, Undo2, Boxes, ClipboardList, SlidersHorizontal, Network, LogOut,
+  ScrollText, Scale, TrendingUp, ChevronDown, PanelLeftClose, PanelLeftOpen, X,
+  NotebookPen, Hammer, HandCoins, ClipboardCheck, Landmark,
+  ListChecks, PackageSearch, FolderTree, PieChart,
 } from "lucide-react";
 import { clearSession, getUser } from "@/lib/api";
 import { clearAccess, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
 import { useEffect, useRef, useState } from "react";
 
 type NavItem = { label: string; href: string; icon: any; mod?: string; onlyAdmin?: boolean };
-type NavSection = { label: string; href?: string; icon?: any; items?: NavItem[] };
+type NavSection = { label: string; href?: string; icon?: any; mod?: string; items?: NavItem[] };
 
 const NAV: NavSection[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -78,32 +76,8 @@ const NAV: NavSection[] = [
       { label: "Analitik Pembelian", href: "/reports/analytic", icon: PieChart, mod: "reports" },
     ],
   },
-  {
-    label: "Setup",
-    items: [
-      { label: "Company", href: "/setup/companies", icon: Building2, mod: "setup" },
-      { label: "Warehouse", href: "/setup/warehouses", icon: Warehouse, mod: "setup" },
-      { label: "Department", href: "/setup/departments", icon: Network, mod: "setup" },
-      { label: "Analytic Account", href: "/setup/analytic", icon: Briefcase, mod: "setup" },
-      { label: "GL Account", href: "/setup/gl-accounts", icon: BookOpen, mod: "setup" },
-      { label: "Bank Account", href: "/setup/bank-accounts", icon: Landmark, mod: "masters" },
-      { label: "Asset Type", href: "/setup/asset-types", icon: Wrench, mod: "setup" },
-      { label: "Fiscal Type", href: "/setup/fiscal-types", icon: Layers, mod: "setup" },
-      { label: "Tax", href: "/setup/taxes", icon: Percent, mod: "setup" },
-      { label: "Payment Terms", href: "/setup/terms", icon: CalendarClock, mod: "setup" },
-      { label: "Item Unit", href: "/setup/item-units", icon: Ruler, mod: "setup" },
-      { label: "Item Category", href: "/setup/item-categories", icon: Tags, mod: "setup" },
-      { label: "Working Area", href: "/setup/working-areas", icon: MapPin, mod: "setup" },
-      { label: "Employee", href: "/setup/employees", icon: IdCard, mod: "setup" },
-      { label: "Employee Type", href: "/setup/employee-types", icon: UserRoundCog, mod: "setup" },
-      { label: "Budget Department", href: "/setup/budget", icon: PiggyBank, mod: "setup" },
-      { label: "OB Department", href: "/setup/dept-openings", icon: Wallet, mod: "setup" },
-      { label: "Hari Libur (Day-Off)", href: "/setup/day-offs", icon: CalendarOff, mod: "setup" },
-      { label: "Tipe Transaksi", href: "/setup/transaction-types", icon: ListTree, mod: "setup" },
-      { label: "Parameter Sistem", href: "/setup/config", icon: Gauge, mod: "setup" },
-      { label: "Users", href: "/setup/users", icon: UserCog, onlyAdmin: true },
-    ],
-  },
+  // Setup jadi SATU menu; isi sub-menumya pindah ke tab notebook di /setup.
+  { label: "Setup", href: "/setup", icon: SlidersHorizontal, mod: "setup" },
 ];
 
 const STORAGE_KEY = "median_sidebar";
@@ -255,11 +229,13 @@ export function Sidebar({
           </button>
         </div>
 
-        <nav className={`flex-1 overflow-y-auto py-3 ${collapsed ? "lg:py-1" : ""}`}>
+        <nav className={`thin-scroll flex-1 overflow-y-auto py-3 ${collapsed ? "lg:py-1" : ""}`}>
           {NAV.map((section) => {
             const items = section.items?.filter(allowed) ?? [];
             if (section.items && items.length === 0) return null;
             if (!section.items) {
+              // menu tunggal (mis. Setup) juga ikut filter RBAC by mod
+              if (section.mod && levelOf(access, section.mod) < 1) return null;
               const active = isActive(section.href, pathname);
               return (
                 <Link

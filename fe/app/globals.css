@@ -21,6 +21,37 @@ html, body {
   }
 }
 
+/* Scrollbar modern: tipis kayak garis doang, track transparan — dipakai di
+   tab bar / area scroll horizontal biar ga norak kayak scrollbar default OS. */
+.thin-scroll {
+  scrollbar-width: thin; /* Firefox */
+  scrollbar-color: #cbd5e1 transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  height: 3px;
+  width: 3px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+/* Sidebar-nya dark, jadi thumb-nya pake slate gelap biar kalem, bukan putih norak */
+aside .thin-scroll {
+  scrollbar-color: #475569 transparent;
+}
+aside .thin-scroll::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+aside .thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
 @media (prefers-reduced-motion: reduce) {
   aside,
   aside * {
