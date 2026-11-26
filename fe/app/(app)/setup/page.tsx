@@ -1,105 +1,113 @@
 "use client";
 
-// Setup terpusat: semua data reference jadi satu menu dengan tab notebook.
-// Komponen tab hanya di-mount saat tab-nya aktif -> query API tiap sub-menu
-// baru jalan pas tab tersebut dibuka (lazy load), dan jalan lagi tiap kali
-// pindah ke tab itu (komponen unmount/mount ulang, jadi datanya selalu fresh).
-// Tab aktif disimpan di query param (?tab=...) supaya deep-link & refresh aman.
+// Hub Setup: kelompok data reference ditata jadi kartu per grup (Company, GL,
+// Item, Employee, Transaksi, Sistem) pakai flex-wrap 1/2/3 kolom responsive.
+// Klik sebuah item bawa ke halaman per-page-nya (/setup/<slug>) — bukan tab
+// notebook — jadi query API tiap halaman tetap lazy: cuma jalan pas halamannya
+// dibuka.
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Building2, Warehouse, Network, Briefcase, BookOpen, Landmark, Wrench,
   Layers, Percent, CalendarClock, Ruler, Tags, MapPin, IdCard, UserRoundCog,
   PiggyBank, Wallet, CalendarOff, ListTree, Gauge, UserCog, SlidersHorizontal,
+  Package, ChevronRight,
 } from "lucide-react";
 import { isAdmin, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
 
-import CompaniesPage from "./companies/page";
-import WarehousesPage from "./warehouses/page";
-import DepartmentsPage from "./departments/page";
-import AnalyticPage from "./analytic/page";
-import GlAccountsPage from "./gl-accounts/page";
-import BankAccountsPage from "./bank-accounts/page";
-import AssetTypesPage from "./asset-types/page";
-import FiscalTypesPage from "./fiscal-types/page";
-import TaxesPage from "./taxes/page";
-import TermsPage from "./terms/page";
-import ItemUnitsPage from "./item-units/page";
-import ItemCategoriesPage from "./item-categories/page";
-import WorkingAreasPage from "./working-areas/page";
-import EmployeesPage from "./employees/page";
-import EmployeeTypesPage from "./employee-types/page";
-import BudgetPage from "./budget/page";
-import DeptOpeningsPage from "./dept-openings/page";
-import DayOffsPage from "./day-offs/page";
-import TransactionTypesPage from "./transaction-types/page";
-import SysConfigPage from "./config/page";
-import UsersPage from "./users/page";
-
-type SetupTab = {
-  key: string;
+type SetupItem = {
+  href: string;
   label: string;
   icon: any;
   mod?: string;
   onlyAdmin?: boolean;
-  comp: React.ComponentType;
 };
+type SetupGroup = { title: string; icon: any; items: SetupItem[] };
 
-const TABS: SetupTab[] = [
-  { key: "company", label: "Company", icon: Building2, mod: "setup", comp: CompaniesPage },
-  { key: "warehouse", label: "Warehouse", icon: Warehouse, mod: "setup", comp: WarehousesPage },
-  { key: "department", label: "Department", icon: Network, mod: "setup", comp: DepartmentsPage },
-  { key: "analytic", label: "Analytic Account", icon: Briefcase, mod: "setup", comp: AnalyticPage },
-  { key: "gl-accounts", label: "GL Account", icon: BookOpen, mod: "setup", comp: GlAccountsPage },
-  { key: "bank-accounts", label: "Bank Account", icon: Landmark, mod: "masters", comp: BankAccountsPage },
-  { key: "asset-types", label: "Asset Type", icon: Wrench, mod: "setup", comp: AssetTypesPage },
-  { key: "fiscal-types", label: "Fiscal Type", icon: Layers, mod: "setup", comp: FiscalTypesPage },
-  { key: "taxes", label: "Tax", icon: Percent, mod: "setup", comp: TaxesPage },
-  { key: "terms", label: "Payment Terms", icon: CalendarClock, mod: "setup", comp: TermsPage },
-  { key: "item-units", label: "Item Unit", icon: Ruler, mod: "setup", comp: ItemUnitsPage },
-  { key: "item-categories", label: "Item Category", icon: Tags, mod: "setup", comp: ItemCategoriesPage },
-  { key: "working-areas", label: "Working Area", icon: MapPin, mod: "setup", comp: WorkingAreasPage },
-  { key: "employees", label: "Employee", icon: IdCard, mod: "setup", comp: EmployeesPage },
-  { key: "employee-types", label: "Employee Type", icon: UserRoundCog, mod: "setup", comp: EmployeeTypesPage },
-  { key: "budget", label: "Budget Department", icon: PiggyBank, mod: "setup", comp: BudgetPage },
-  { key: "dept-openings", label: "OB Department", icon: Wallet, mod: "setup", comp: DeptOpeningsPage },
-  { key: "day-offs", label: "Hari Libur (Day-Off)", icon: CalendarOff, mod: "setup", comp: DayOffsPage },
-  { key: "transaction-types", label: "Tipe Transaksi", icon: ListTree, mod: "setup", comp: TransactionTypesPage },
-  { key: "config", label: "Parameter Sistem", icon: Gauge, mod: "setup", comp: SysConfigPage },
-  { key: "users", label: "Users", icon: UserCog, onlyAdmin: true, comp: UsersPage },
+const GROUPS: SetupGroup[] = [
+  {
+    title: "Company",
+    icon: Building2,
+    items: [
+      { href: "/setup/companies", label: "Company", icon: Building2, mod: "setup" },
+      { href: "/setup/warehouses", label: "Warehouse", icon: Warehouse, mod: "setup" },
+      { href: "/setup/departments", label: "Department", icon: Network, mod: "setup" },
+      { href: "/setup/working-areas", label: "Working Area", icon: MapPin, mod: "setup" },
+    ],
+  },
+  {
+    title: "GL",
+    icon: BookOpen,
+    items: [
+      { href: "/setup/gl-accounts", label: "GL Account", icon: BookOpen, mod: "setup" },
+      { href: "/setup/bank-accounts", label: "Bank Account", icon: Landmark, mod: "masters" },
+      { href: "/setup/analytic", label: "Analytic Account", icon: Briefcase, mod: "setup" },
+      { href: "/setup/fiscal-types", label: "Fiscal Type", icon: Layers, mod: "setup" },
+      { href: "/setup/taxes", label: "Tax", icon: Percent, mod: "setup" },
+      { href: "/setup/budget", label: "Budget Department", icon: PiggyBank, mod: "setup" },
+      { href: "/setup/dept-openings", label: "OB Department", icon: Wallet, mod: "setup" },
+    ],
+  },
+  {
+    title: "Item",
+    icon: Package,
+    items: [
+      { href: "/setup/item-units", label: "Item Unit", icon: Ruler, mod: "setup" },
+      { href: "/setup/item-categories", label: "Item Category", icon: Tags, mod: "setup" },
+      { href: "/setup/asset-types", label: "Asset Type", icon: Wrench, mod: "setup" },
+    ],
+  },
+  {
+    title: "Employee",
+    icon: IdCard,
+    items: [
+      { href: "/setup/employees", label: "Employee", icon: IdCard, mod: "setup" },
+      { href: "/setup/employee-types", label: "Employee Type", icon: UserRoundCog, mod: "setup" },
+    ],
+  },
+  {
+    title: "Task",
+    icon: ListTree,
+    items: [
+      { href: "/setup/transaction-types", label: "Tipe Transaksi", icon: ListTree, mod: "setup" },
+      { href: "/setup/terms", label: "Payment Terms", icon: CalendarClock, mod: "setup" },
+      { href: "/setup/day-offs", label: "Hari Libur (Day-Off)", icon: CalendarOff, mod: "setup" },
+    ],
+  },
+  {
+    title: "Sistem",
+    icon: Gauge,
+    items: [
+      { href: "/setup/config", label: "Parameter Sistem", icon: Gauge, mod: "setup" },
+      { href: "/setup/users", label: "Users", icon: UserCog, onlyAdmin: true },
+    ],
+  },
 ];
 
 export default function SetupPage() {
-  const router = useRouter();
-  const [access, setAccess] = useState<AccessInfo | null | undefined>(undefined); // undefined = masih loading
-  const [active, setActive] = useState<string | null>(null);
+  // undefined = masih loading; null = gagal load (jangan filter, BE tetap gerbang)
+  const [access, setAccess] = useState<AccessInfo | null | undefined>(undefined);
 
   useEffect(() => {
     let on = true;
-    const wanted = new URLSearchParams(window.location.search).get("tab");
     loadAccess()
       .then((a) => on && setAccess(a))
-      .catch(() => on && setAccess(null)); // gagal load -> tampilkan semua tab; gerbang asli tetap di BE
-    setActive(wanted);
+      .catch(() => on && setAccess(null));
     return () => {
       on = false;
     };
   }, []);
 
-  // RBAC sama seperti sidebar: tab yang tak boleh dibaca disembunyikan.
-  const visible = TABS.filter((t) => {
-    if (!access) return true; // masih loading ATAU gagal load -> jangan filter; BE tetap gerbang asli
-    if (t.onlyAdmin) return access.role === "admin" || isAdmin();
-    return levelOf(access, t.mod) >= 1;
-  });
-
-  const current = visible.find((t) => t.key === active) ?? visible[0];
-
-  function openTab(key: string) {
-    setActive(key);
-    router.replace(`/setup?tab=${key}`, { scroll: false });
-  }
+  // RBAC sama seperti sidebar: item tak boleh dibaca disembunyiin; grup yang
+  // isinya kosong ikut ilang.
+  const visible = (access ? GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((it) =>
+      it.onlyAdmin ? access.role === "admin" || isAdmin() : levelOf(access, it.mod) >= 1
+    ),
+  })) : GROUPS
+  ).filter((g) => g.items.length > 0);
 
   if (access === undefined) {
     return (
@@ -108,7 +116,7 @@ export default function SetupPage() {
       </div>
     );
   }
-  if (!current) {
+  if (visible.length === 0) {
     return (
       <div className="py-10 text-sm text-slate-400">
         Kamu tidak punya akses ke area Setup. Hubungi administrator.
@@ -116,48 +124,49 @@ export default function SetupPage() {
     );
   }
 
-  const Active = current.comp;
-
   return (
     <div>
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-5 flex items-center gap-2">
         <SlidersHorizontal size={18} className="text-brand-600" />
         <h1 className="text-lg font-semibold text-slate-800">Setup</h1>
         <span className="text-sm text-slate-400">Data reference &amp; parameter sistem</span>
       </div>
 
-      {/* Tab bar notebook — bisa di-scroll horizontal kalau penuh */}
-      <div
-        role="tablist"
-        aria-label="Sub-menu Setup"
-        className="thin-scroll flex gap-1 overflow-x-auto border-b border-slate-200 pb-px"
-      >
-        {visible.map((t) => {
-          const on = t.key === current.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              aria-controls="setup-tabpanel"
-              onClick={() => openTab(t.key)}
-              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${
-                on
-                  ? "border-brand-600 font-semibold text-brand-700"
-                  : "border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-              }`}
-            >
-              <t.icon size={15} className="shrink-0" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Hanya tab aktif yang ter-mount -> query API-nya lazy & ke-repeat tiap pindah tab */}
-      <div id="setup-tabpanel" role="tabpanel" aria-label={current.label}>
-        <Active key={current.key} />
+      {/* Flexbox: 1 kolom di mobile, 2 di tablet, 3 di desktop */}
+      <div className="flex flex-wrap gap-4">
+        {visible.map((g) => (
+          <section
+            key={g.title}
+            className="flex min-w-0 flex-1 basis-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm sm:basis-[calc(50%-0.5rem)] xl:basis-[calc((100%-2rem)/3)]"
+          >
+            <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                <g.icon size={16} />
+              </span>
+              <h2 className="text-sm font-semibold text-slate-700">{g.title}</h2>
+              <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                {g.items.length}
+              </span>
+            </header>
+            <ul className="flex flex-col py-1">
+              {g.items.map((it) => (
+                <li key={it.href}>
+                  <Link
+                    href={it.href}
+                    className="group flex items-center gap-2.5 px-4 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <it.icon size={15} className="shrink-0 text-slate-400 group-hover:text-brand-600" />
+                    <span className="min-w-0 truncate">{it.label}</span>
+                    <ChevronRight
+                      size={14}
+                      className="ml-auto shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600"
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </div>
   );
