@@ -110,7 +110,9 @@ def _meta(data: dict, report: str) -> tuple[str, str]:
         window = ""
     scope = (f"Company {m.get('company_name') or m['id_kantor']}"
              f" · Dicetak {dt.date.today().isoformat()}")
-    return title, f"{sub}{window}\n{scope}"
+    # filter jurnal (addition 2026-12-02) — ikut tercetak di subtitle file
+    jf = f"  ·  Jurnal {m['journal']}" if m.get("journal") else ""
+    return title, f"{sub}{window}{jf}\n{scope}"
 
 
 # =============================================================================

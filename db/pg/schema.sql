@@ -3020,6 +3020,48 @@ CREATE TABLE IF NOT EXISTS "setup_terms" (
   PRIMARY KEY ("id_kantor", "id_terms")
 );
 
+-- setup_journal + setup_journal_default (BUKAN tabel legacy — tambahan
+-- remake 2026-12-02: jurnal ala Odoo. setup_journal = master jurnal
+-- kantor-scoped; setup_journal_default = pemetaan kode_transaksi -> jurnal
+-- yang dipakai posting kalau dokumen tidak memilih sendiri. journal_code di
+-- master_transaksi = kolom filter laporan; di tiga header dokumen GL-posting
+-- (transaction_invoice/advance_payment/fixed_assets) = pilihan user di form.
+-- DDL yang sama dijalankan idempoten di bootstrap core/seed.py supaya DB
+-- volume lama ikut ke-upgrade.)
+CREATE TABLE IF NOT EXISTS "setup_journal" (
+  "id_kantor" varchar(8) NOT NULL,
+  "journal_code" varchar(10) NOT NULL,
+  "journal_name" varchar(50) DEFAULT NULL,
+  "journal_type" varchar(20) DEFAULT NULL,
+  "deskripsi" varchar(300) DEFAULT NULL,
+  "status_aktif" integer DEFAULT NULL,
+  "status_otorisasi" integer DEFAULT NULL,
+  "otorisasi_date" timestamp DEFAULT NULL,
+  "otorisasi_user" varchar(50) DEFAULT NULL,
+  "status_data" integer DEFAULT NULL,
+  "create_date" timestamp DEFAULT NULL,
+  "create_user" varchar(50) DEFAULT NULL,
+  "update_date" timestamp DEFAULT NULL,
+  "update_user" varchar(50) DEFAULT NULL,
+  "delete_date" timestamp DEFAULT NULL,
+  "delete_user" varchar(50) DEFAULT NULL,
+  PRIMARY KEY ("id_kantor", "journal_code")
+);
+
+CREATE TABLE IF NOT EXISTS "setup_journal_default" (
+  "id_kantor" varchar(8) NOT NULL,
+  "kode_transaksi" varchar(10) NOT NULL,
+  "journal_code" varchar(10) NOT NULL,
+  PRIMARY KEY ("id_kantor", "kode_transaksi")
+);
+
+ALTER TABLE "master_transaksi" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
+-- history_gl ikut: view_all_transaksi UNION master_transaksi.* + history_gl.*
+ALTER TABLE "history_gl" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
+ALTER TABLE "transaction_invoice" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
+ALTER TABLE "advance_payment" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
+ALTER TABLE "fixed_assets" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
+
 -- setup_transaksi
 CREATE TABLE IF NOT EXISTS "setup_transaksi" (
   "id_kantor" varchar(8) NOT NULL,

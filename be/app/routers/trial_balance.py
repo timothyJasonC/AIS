@@ -170,13 +170,18 @@ def _tb_rows(leaves: list[dict], awal_d: dict, awal_c: dict,
 
 async def build_trial_balance(
     session: AsyncSession, kantor: str, cabang: str,
-    lo: dt.date | None, hi: dt.date | None,
+    lo: dt.date | None, hi: dt.date | None, journal: str = "",
 ) -> dict:
     """Pure report builder: same dict the JSON endpoint returns (the /export
-    endpoint reuses it for the file — same shape as reports.py builders)."""
+    endpoint reuses it for the file — same shape as reports.py builders).
+    `journal` (addition 2026-12-02) restricts every window to one journal."""
     leaves = await _coa_leaves(session, kantor)
-    awal_d, awal_c = ({}, {}) if lo is None else await _leg_sums(session, kantor, None, lo - dt.timedelta(days=1))
-    per_d, per_c = await _leg_sums(session, kantor, lo, hi)
+    jconds = []
+    if journal:
+        mt = await get_table("master_transaksi")
+        jconds = [mt.c.journal_code == journal]
+    awal_d, awal_c = ({}, {}) if lo is None else await _leg_sums(session, kantor, None, lo - dt.timedelta(days=1), extra_conds=jconds)
+    per_d, per_c = await _leg_sums(session, kantor, lo, hi, extra_conds=jconds)
     rows = _tb_rows(leaves, awal_d, awal_c, per_d, per_c)
 
     def total(key: str) -> float:
@@ -200,6 +205,7 @@ async def build_trial_balance(
             "id_kantor": kantor, "company_name": await company_name(session, kantor),
             "from": lo.isoformat() if lo else None,
             "to": hi.isoformat() if hi else None,
+            "journal": journal,
         },
         "rows": rows,
         "totals": {**totals, "balanced": balanced},
@@ -210,6 +216,7 @@ async def build_trial_balance(
 async def trial_balance(
     date_from: str = Query("", alias="from", description="yyyy-mm-dd inclusive (opsional)"),
     date_to: str = Query("", alias="to", description="yyyy-mm-dd inclusive (opsional)"),
+    journal: str = Query("", description="filter jurnal (setup_journal.journal_code); kosong = semua jurnal"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
@@ -218,7 +225,8 @@ async def trial_balance(
     hi = _parse_day(date_to, "to")
     if lo and hi and lo > hi:
         raise ApiLogicError("'from' must be <= 'to'")
-    return await build_trial_balance(session, kantor, cabang, lo, hi)
+    return await build_trial_balance(session, kantor, cabang, lo, hi,
+                                     journal=journal.strip().upper())
 
 
 TB_COLS = ["account_no", "account_name", "awal_debit", "awal_kredit",
@@ -229,6 +237,7 @@ TB_COLS = ["account_no", "account_name", "awal_debit", "awal_kredit",
 async def trial_balance_export(
     date_from: str = Query("", alias="from", description="yyyy-mm-dd inclusive (opsional)"),
     date_to: str = Query("", alias="to", description="yyyy-mm-dd inclusive (opsional)"),
+    journal: str = Query("", description="filter jurnal; kosong = semua"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
@@ -237,7 +246,8 @@ async def trial_balance_export(
     hi = _parse_day(date_to, "to")
     if lo and hi and lo > hi:
         raise ApiLogicError("'from' must be <= 'to'")
-    data = await build_trial_balance(session, kantor, cabang, lo, hi)
+    data = await build_trial_balance(session, kantor, cabang, lo, hi,
+                                     journal=journal.strip().upper())
     wb = Workbook()
     _sheet(wb, "Neraca Saldo", TB_COLS, data["rows"])
     span = dt.date.today().isoformat() if not (lo or hi) else \

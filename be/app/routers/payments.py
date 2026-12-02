@@ -410,6 +410,8 @@ async def payments_create(
         "grand_total": total,
         "total_paid": 0,
         "deskripsi": str(body.get("deskripsi") or "").strip(),
+        # jurnal ala Odoo (2026-12-02): kosong = pakai mapping kode JPAY saat posting
+        "journal_code": str(body.get("journal") or "").strip().upper() or None,
     }
     await insert_row(session, "advance_payment", values, user)
     await _insert_allocations(session, user, pid, clean)
@@ -461,6 +463,7 @@ async def payments_update(
         "id_reference_form": cash,
         "grand_total": total,
         "deskripsi": str(body.get("deskripsi") or "").strip(),
+        "journal_code": str(body.get("journal") or row.journal_code or "").strip().upper() or None,
     }
     await update_row(session, "advance_payment", "id_advance_payment", pid, values, user,
                      date_field="advance_payment_date",
@@ -573,7 +576,8 @@ async def payments_authorize(
             d, c = (cash, counter) if tt == 1 else (counter, cash)
             lines.append((d, c, amt, f"Pembayaran {pid} {a.id_transaction_invoice}"))
         await post_pairs(session, user, tgl=row.advance_payment_date, kode="JPAY",
-                         no_dok=pid, lines=lines)
+                         no_dok=pid, lines=lines,
+                         journal=getattr(row, "journal_code", None))
         for a in alloc:
             amt = round(float(a.grand_total or 0), 2)
             if amt <= 0:

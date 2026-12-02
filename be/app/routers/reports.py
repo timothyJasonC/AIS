@@ -398,12 +398,17 @@ async def _coa_accounts(session, kantor: str) -> list[_Account]:
     return accounts
 
 
-async def _signed_balances(session, kantor: str, cabang: str, upto: dt.date) -> dict[str, float]:
+async def _signed_balances(session, kantor: str, cabang: str, upto: dt.date,
+                           journal: str = "") -> dict[str, float]:
     """Balance (on the account's normal side) of every account for journal rows
-    dated <= `upto`. Debits hit acc_debit, credits hit acc_credit."""
+    dated <= `upto`. Debits hit acc_debit, credits hit acc_credit.
+    `journal` (Odoo-style filter, 2026-12-02) restricts to one journal code;
+    empty = all journals."""
     mt = await get_table("master_transaksi")
     base = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
             mt.c.tanggal_transaksi <= upto]
+    if journal:
+        base.append(mt.c.journal_code == journal)
     debits = dict(
         (
             await session.execute(
@@ -486,12 +491,14 @@ def _section_rows(accounts: list[_Account], classes: tuple[str, ...]) -> list[di
 
 
 async def _window_movement(session, kantor: str, cabang: str, lo: dt.date,
-                           hi: dt.date) -> tuple[dict[str, float], dict[str, float]]:
+                           hi: dt.date, journal: str = "") -> tuple[dict[str, float], dict[str, float]]:
     """Raw debit / credit totals per account for journal rows dated inside
     [lo, hi] — the Debit/Kredit columns of the GL-style reports."""
     mt = await get_table("master_transaksi")
     base = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
             mt.c.tanggal_transaksi >= lo, mt.c.tanggal_transaksi <= hi]
+    if journal:
+        base.append(mt.c.journal_code == journal)
     debits = {
         str(acc): float(v or 0)
         for acc, v in (await session.execute(
@@ -512,7 +519,7 @@ async def _window_movement(session, kantor: str, cabang: str, lo: dt.date,
 
 
 async def build_balance_sheet(session: AsyncSession, kantor: str, cabang: str,
-                              anchor: dt.date) -> dict:
+                              anchor: dt.date, journal: str = "") -> dict:
     """GL-style neraca (adjustment 2026-11-21): the inquiry is one date —
     data is taken from 1 Jan of the anchor year s.d. the anchor (Debit/Kredit
     movement columns), while the Saldo column keeps the CUMULATIVE balance up
@@ -522,8 +529,8 @@ async def build_balance_sheet(session: AsyncSession, kantor: str, cabang: str,
     Same dict the JSON endpoint + /export files use."""
     accounts = await _coa_accounts(session, kantor)
     lo = dt.date(anchor.year, 1, 1)
-    signed_now = await _signed_balances(session, kantor, cabang, anchor)
-    movement = await _window_movement(session, kantor, cabang, lo, anchor)
+    signed_now = await _signed_balances(session, kantor, cabang, anchor, journal=journal)
+    movement = await _window_movement(session, kantor, cabang, lo, anchor, journal=journal)
 
     def pnl_between(signed_a: dict[str, float]) -> float:
         """Net P&L (revenue - cost - expense) up to a debit-minus-credit
@@ -575,6 +582,7 @@ async def build_balance_sheet(session: AsyncSession, kantor: str, cabang: str,
             "company_name": await company_name(session, kantor),
             "as_of": anchor.isoformat(),
             "window_from": lo.isoformat(),
+            "journal": journal,
         },
         "sections": sections,
         "totals": {
@@ -606,16 +614,19 @@ async def _anchor_or_today(raw: str, param: str) -> dt.date:
 @router.get("/balance-sheet")
 async def balance_sheet(
     as_of: str = Query("", description="yyyy-mm-dd (default today) — inquiry tunggal: data 1 Jan s.d. tanggal ini"),
+    journal: str = Query("", description="filter jurnal (setup_journal.journal_code); kosong = semua jurnal"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     anchor = await _anchor_or_today(as_of, "as_of")
-    return await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor)
+    return await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"),
+                                     anchor, journal=journal.strip().upper())
 
 
 @router.get("/balance-sheet/export")
 async def balance_sheet_export(
     as_of: str = Query("", description="yyyy-mm-dd (default today)"),
+    journal: str = Query("", description="filter jurnal; kosong = semua"),
     format: str = Query(..., description="pdf | xlsx (alias: excel)"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -623,7 +634,8 @@ async def balance_sheet_export(
     anchor = await _anchor_or_today(as_of, "as_of")
     ext, media_type, kind = _resolve_format(format)
 
-    data = await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"), anchor)
+    data = await build_balance_sheet(session, user.get("id_kantor"), user.get("id_cabang"),
+                                     anchor, journal=journal.strip().upper())
     content = reports_export.render_report("balance_sheet", data, kind)
     fname = f"neraca_{data['meta']['as_of']}.{ext}"
     return Response(
@@ -642,7 +654,7 @@ async def balance_sheet_export(
 # guard RBAC per-first-segment (core/access.py) ikut memetakan ke modul reports.
 
 async def _account_lines(session, kantor: str, cabang: str, account_no: str,
-                         hi: dt.date) -> dict:
+                         hi: dt.date, journal: str = "") -> dict:
     accounts = await _coa_accounts(session, kantor)
     acct = {a.account_no: a for a in accounts}.get((account_no or "").strip())
     if acct is None:
@@ -650,11 +662,14 @@ async def _account_lines(session, kantor: str, cabang: str, account_no: str,
     account = acct.account_no
     lo = dt.date(hi.year, 1, 1)
     opening_signed = (await _signed_balances(session, kantor, cabang,
-                                             lo - dt.timedelta(days=1))).get(account, 0.0)
+                                             lo - dt.timedelta(days=1),
+                                             journal=journal)).get(account, 0.0)
     mt = await get_table("master_transaksi")
     conds = [mt.c.id_kantor == kantor, mt.c.status_transaksi == 1,
              mt.c.tanggal_transaksi >= lo, mt.c.tanggal_transaksi <= hi,
              or_(mt.c.acc_debit == account, mt.c.acc_credit == account)]
+    if journal:
+        conds.append(mt.c.journal_code == journal)
     legs = (await session.execute(
         select(mt).where(*conds).order_by(mt.c.tanggal_transaksi, mt.c.reg_no, mt.c.no_package)
     )).all()
@@ -733,23 +748,24 @@ async def _account_lines(session, kantor: str, cabang: str, account_no: str,
 async def balance_sheet_lines(
     account_no: str = Query(...),
     as_of: str = Query("", description="yyyy-mm-dd (default today)"),
+    journal: str = Query("", description="filter jurnal; kosong = semua"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     hi = await _anchor_or_today(as_of, "as_of")
     return await _account_lines(session, user.get("id_kantor"), user.get("id_cabang"),
-                                account_no, hi)
+                                account_no, hi, journal=journal.strip().upper())
 
 
 async def build_profit_loss(session: AsyncSession, kantor: str, cabang: str,
-                            hi: dt.date) -> dict:
+                            hi: dt.date, journal: str = "") -> dict:
     """Laba rugi akumulasi tahun berjalan (adjustment 2026-11-21): inquiry
     tunggal — window selalu 1 Jan s.d. tanggal yang dipilih. Sama seperti
     neraca, baris akun menampilkan Debit/Kredit (mutasi window) + Saldo
     (net-nya), dan bisa di-expand ke baris jurnal ala buku besar."""
     accounts = await _coa_accounts(session, kantor)
     lo = dt.date(hi.year, 1, 1)
-    dr, cr = await _window_movement(session, kantor, cabang, lo, hi)
+    dr, cr = await _window_movement(session, kantor, cabang, lo, hi, journal=journal)
     signed_net = {k: dr.get(k, 0.0) - cr.get(k, 0.0) for k in set(dr) | set(cr)}
 
     def section(classes: tuple[str, ...]) -> tuple[list[dict], float, float, float]:
@@ -770,6 +786,7 @@ async def build_profit_loss(session: AsyncSession, kantor: str, cabang: str,
             "company_name": await company_name(session, kantor),
             "from": lo.isoformat(), "to": hi.isoformat(),
             "window_from": lo.isoformat(),
+            "journal": journal,
         },
         "sections": [
             {"label": "PENDAPATAN", "rows": rev_rows, "total": rev_total,
@@ -793,28 +810,32 @@ async def build_profit_loss(session: AsyncSession, kantor: str, cabang: str,
 async def profit_loss(
     date_to: str = Query("", alias="to",
                          description="yyyy-mm-dd (default today) — inquiry tunggal: data 1 Jan s.d. tanggal ini"),
+    journal: str = Query("", description="filter jurnal (setup_journal.journal_code); kosong = semua jurnal"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     hi = await _anchor_or_today(date_to, "to")
-    return await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), hi)
+    return await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"),
+                                   hi, journal=journal.strip().upper())
 
 
 @router.get("/profit-loss/lines")
 async def profit_loss_lines(
     account_no: str = Query(...),
     date_to: str = Query("", alias="to", description="yyyy-mm-dd (default today)"),
+    journal: str = Query("", description="filter jurnal; kosong = semua"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     hi = await _anchor_or_today(date_to, "to")
     return await _account_lines(session, user.get("id_kantor"), user.get("id_cabang"),
-                                account_no, hi)
+                                account_no, hi, journal=journal.strip().upper())
 
 
 @router.get("/profit-loss/export")
 async def profit_loss_export(
     date_to: str = Query("", alias="to", description="yyyy-mm-dd (default today)"),
+    journal: str = Query("", description="filter jurnal; kosong = semua"),
     format: str = Query(..., description="pdf | xlsx (alias: excel)"),
     user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -822,7 +843,8 @@ async def profit_loss_export(
     hi = await _anchor_or_today(date_to, "to")
     ext, media_type, kind = _resolve_format(format)
 
-    data = await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"), hi)
+    data = await build_profit_loss(session, user.get("id_kantor"), user.get("id_cabang"),
+                                   hi, journal=journal.strip().upper())
     content = reports_export.render_report("profit_loss", data, kind)
     fname = f"laba_rugi_{data['meta']['from']}_{data['meta']['to']}.{ext}"
     return Response(

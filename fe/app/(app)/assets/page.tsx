@@ -20,6 +20,7 @@ import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
+import { JournalSelect } from "@/components/journal";
 import { Badge, Button, DatePicker, Dialog, Field, Input, StatusBadges, formatCell } from "@/components/ui";
 
 const rp = (n: number) => new Intl.NumberFormat("id-ID").format(Math.round(n * 100) / 100);
@@ -93,6 +94,8 @@ type AssetFormState = {
   id_department: string;
   asset_type: string;
   deskripsi: string;
+  // jurnal akuisisi/disposisi (2026-12-02): kosong = mapping FAS/DEPR/DSP
+  journal: string;
 };
 
 const emptyForm = (): AssetFormState => ({
@@ -109,6 +112,7 @@ const emptyForm = (): AssetFormState => ({
   id_department: "",
   asset_type: "",
   deskripsi: "",
+  journal: "",
 });
 
 const d10 = (v: any) => (v ? String(v).slice(0, 10) : "");
@@ -127,6 +131,7 @@ const formFromRow = (r: any): AssetFormState => ({
   id_department: String(r.id_department ?? ""),
   asset_type: String(r.asset_type ?? ""),
   deskripsi: String(r.deskripsi ?? ""),
+  journal: String(r.journal_code ?? ""),
 });
 
 function AssetForm({
@@ -227,6 +232,9 @@ function AssetForm({
         </Field>
         <Field label="Tipe Aset">
           <AssetTypeSelect value={f.asset_type} onChange={set("asset_type")} className="w-full" />
+        </Field>
+        <Field label="Journal">
+          <JournalSelect value={f.journal} onChange={set("journal")} emptyLabel="Default (mapping)" className="w-full" />
         </Field>
         <div className="col-span-2">
           <Field label="Deskripsi">

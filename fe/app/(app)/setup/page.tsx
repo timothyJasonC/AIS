@@ -43,6 +43,7 @@ const GROUPS: SetupGroup[] = [
       { href: "/setup/gl-accounts", label: "GL Account", icon: BookOpen, mod: "setup" },
       { href: "/setup/bank-accounts", label: "Bank Account", icon: Landmark, mod: "masters" },
       { href: "/setup/analytic", label: "Analytic Account", icon: Briefcase, mod: "setup" },
+      { href: "/setup/journals", label: "Journals", icon: Landmark, mod: "setup" },
       { href: "/setup/fiscal-types", label: "Fiscal Type", icon: Layers, mod: "setup" },
       { href: "/setup/taxes", label: "Tax", icon: Percent, mod: "setup" },
       { href: "/setup/budget", label: "Budget Department", icon: PiggyBank, mod: "setup" },

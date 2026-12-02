@@ -411,6 +411,8 @@ async def asset_create(
         "book_value": acq_value,
         "asset_status": "AKTIF",  # varchar(5) legacy kolom
         "deskripsi": str(body.get("deskripsi") or "").strip(),
+        # jurnal akuisisi/disposisi aset ini (kosong = mapping FAS/DEPR/DSP)
+        "journal_code": str(body.get("journal") or "").strip().upper() or None,
         "status_aktif": 1,
         "status_otorisasi": 0,
     }
@@ -768,6 +770,10 @@ async def asset_update(
         raise ApiLogicError("aset sudah berautorisasi — batalkan otorisasi dulu untuk mengubah")
     for k in ("id_kantor", "id_cabang", "status_otorisasi", "status_data"):
         body.pop(k, None)
+    # FE mengirim "journal"; kolom fixed_assets namanya journal_code (update_row
+    # di sini menerima body mentah = kolom, bukan map_payload) — dinormalkan.
+    if "journal" in body:
+        body["journal_code"] = str(body.pop("journal") or "").strip().upper() or None
     if str(body.get("master_acc") or "").strip():
         accounts = await _coa(session, kantor)
         _check_acc(accounts, str(body["master_acc"]).strip(), "akun aset tetap")
@@ -863,6 +869,7 @@ async def asset_bulk_authorize(
                     lines=[(master, source, amount,
                             f"Akuisisi {asset.get('inventory_name') or asset_id}")],
                     counter_ref="FASN", prefix="FAS",
+                    journal=asset.get("journal_code"),
                 )
             authorized.append({"id": asset_id, "no_package": pkg})
         except Exception as ex:  # per-aset: satu gagal tidak membatalkan sisanya
@@ -906,6 +913,7 @@ async def asset_authorize(
             kode="FAS", no_dok=asset_id,
             lines=[(master, source, amount, f"Akuisisi {asset.get('inventory_name') or asset_id}")],
             counter_ref="FASN", prefix="FAS",
+            journal=asset.get("journal_code"),
         )
         await commit_or_400(session)
         return envelope(id_register=asset_id, message=f"Jurnal akuisisi posted: {pkg}")
@@ -1053,7 +1061,8 @@ async def asset_dispose(
         )
 
     pkg = await post_pairs(session, user, tgl=tgl, kode="DSP", no_dok=asset_id,
-                           lines=pairs, counter_ref="DISP", prefix="DSP")
+                           lines=pairs, counter_ref="DISP", prefix="DSP",
+                           journal=asset.get("journal_code"))
     fa = await get_table("fixed_assets")
     await session.execute(
         update(fa).where(fa.c.id_kantor == kantor,

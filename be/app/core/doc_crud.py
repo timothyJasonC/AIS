@@ -537,6 +537,9 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
                             lines=legs,
                             counter_ref="JIVN" if spec.invoice_type == 1 else "JPVN",
                             prefix="JIV" if spec.invoice_type == 1 else "JPU",
+                            # jurnal pilihan user di header (kosong -> mapping
+                            # kode_transaksi default, lihat core/posting.py)
+                            journal=h.get("journal_code") or None,
                         )
                         message = f"Jurnal GL {kode} otomatis diposting."
                     else:

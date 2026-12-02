@@ -293,9 +293,14 @@ async def seed_inventory_misc(session, item_ids):
 # GL journals — the single source the Balance Sheet / P&L / /transactions read
 # ---------------------------------------------------------------------------
 
+# sama dengan default bootstrap _JOURNAL_DEFAULT_SEED (core/seed.py) — demo
+# journals ikut ter-stempel jurnal supaya filter by-journal di laporan bekerja
 async def seed_journals(session, docs, ob_total):
     mt = await get_table("master_transaksi")
     reg = {"n": 0}
+    by_kode = {"JU": "GENERAL", "OB": "GENERAL", "JCL": "GENERAL", "JINV": "PENJUALAN",
+               "PINV": "PEMBELIAN", "JPAY": "PEMBAYARAN", "FAS": "ASET", "DEPR": "ASET",
+               "DSP": "ASET"}
 
     async def j(tanggal, kode, acc_d, acc_c, nominal, no_dok, ket):
         reg["n"] += 1
@@ -305,6 +310,7 @@ async def seed_journals(session, docs, ob_total):
             no_package_reverse="", kode_transaksi=kode,
             no_account_debit="", no_account_credit="", acc_debit=acc_d, acc_credit=acc_c,
             no_dokumen=no_dok, nominal=money(nominal), keterangan=ket, status_transaksi=1,
+            journal_code=by_kode.get(kode, "GENERAL"),
             create_date=dt.datetime.now(), create_user="admin",
         ))
 

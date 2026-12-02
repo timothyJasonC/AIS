@@ -18,6 +18,7 @@ import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { SearchSelect } from "@/components/search_select";
 import { Button, DatePicker, Dialog, Field, Input } from "@/components/ui";
+import { JournalSelect } from "@/components/journal";
 import { money } from "@/components/report";
 
 interface TbRow {
@@ -348,6 +349,8 @@ export default function TrialBalancePage() {
   const today = new Date();
   const [from, setFrom] = useState(iso(new Date(today.getFullYear(), 0, 1)));
   const [to, setTo] = useState(iso(today));
+  // filter jurnal (addition 2026-12-02) — kosong = semua jurnal
+  const [journal, setJournal] = useState("");
   const [data, setData] = useState<TbData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -357,14 +360,14 @@ export default function TrialBalancePage() {
     setLoading(true);
     setError("");
     try {
-      setData(await api<TbData>("/reports/trial-balance", { query: { from, to } }));
+      setData(await api<TbData>("/reports/trial-balance", { query: { from, to, journal } }));
     } catch (e: any) {
       setError(e.message);
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [from, to]);
+  }, [from, to, journal]);
 
   useEffect(() => {
     load();
@@ -373,8 +376,8 @@ export default function TrialBalancePage() {
   const doExport = async () => {
     setError("");
     try {
-      const blob = await apiBlob("/reports/trial-balance/export", { query: { from, to } });
-      saveBlob(blob, `trial_balance_${from}_${to}.xlsx`);
+      const blob = await apiBlob("/reports/trial-balance/export", { query: { from, to, journal } });
+      saveBlob(blob, `trial_balance_${from}_${to}${journal ? `_${journal}` : ""}.xlsx`);
     } catch (e: any) {
       setError(e.message);
     }
@@ -408,6 +411,9 @@ export default function TrialBalancePage() {
         </Field>
         <Field label="Sampai Tanggal">
           <DatePicker value={to} onChange={setTo} className="min-w-36" />
+        </Field>
+        <Field label="Journal">
+          <JournalSelect value={journal} onChange={setJournal} className="min-w-48" />
         </Field>
         <Button onClick={load} disabled={loading}>
           <Search size={15} className={`inline -mt-0.5 mr-1 ${loading ? "animate-spin" : ""}`} />

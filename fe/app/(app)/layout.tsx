@@ -74,7 +74,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <CompanySwitcher />
         </header>
 
-        <main className="max-w-7xl min-w-0 flex-1 p-6 pt-20 lg:pt-6">{children}</main>
+        {/* Neraca = laporan 2 kolom lebar: lepas plafon max-w khusus route ini
+            (tetap di dalam kolom konten, jadi tidak menabrak sidebar) */}
+        <main
+          className={`${
+            pathname === "/reports/balance-sheet" ? "max-w-none" : "max-w-7xl"
+          } min-w-0 flex-1 p-6 pt-20 lg:pt-6`}
+        >
+          {children}
+        </main>
       </div>
 
       {/* one app-wide confirm modal for every confirmAction() call */}

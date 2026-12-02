@@ -131,6 +131,55 @@ async def seed() -> None:
             await conn.exec_driver_sql(
                 f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS id_analytic_account VARCHAR(5)'
             )
+        # Odoo-style journals (addition 2026-12-02): fresh-volume DDL lives in
+        # db/pg/schema.sql; this is the idempotent catch-up for old volumes.
+        # journal_code on master_transaksi is what the report filter reads;
+        # journal_code on the three GL-posting document headers holds the user's
+        # per-document pick (empty = fall back to the kode_transaksi mapping).
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS setup_journal (
+                id_kantor VARCHAR(8) NOT NULL,
+                journal_code VARCHAR(10) NOT NULL,
+                journal_name VARCHAR(50),
+                journal_type VARCHAR(20),
+                deskripsi VARCHAR(300),
+                status_aktif INTEGER,
+                status_otorisasi INTEGER,
+                otorisasi_date TIMESTAMP,
+                otorisasi_user VARCHAR(50),
+                status_data INTEGER,
+                create_date TIMESTAMP,
+                create_user VARCHAR(50),
+                update_date TIMESTAMP,
+                update_user VARCHAR(50),
+                delete_date TIMESTAMP,
+                delete_user VARCHAR(50),
+                PRIMARY KEY (id_kantor, journal_code)
+            )
+            """
+        )
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS setup_journal_default (
+                id_kantor VARCHAR(8) NOT NULL,
+                kode_transaksi VARCHAR(10) NOT NULL,
+                journal_code VARCHAR(10) NOT NULL,
+                PRIMARY KEY (id_kantor, kode_transaksi)
+            )
+            """
+        )
+        # NB: history_gl WAJIB ikut ALTER — view_all_transaksi meng-UNION
+        # master_transaksi.* dengan history_gl.* (kolom harus sama rata)
+        for t in ("master_transaksi", "history_gl", "transaction_invoice",
+                  "advance_payment", "fixed_assets"):
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS journal_code VARCHAR(10)'
+            )
+        await conn.exec_driver_sql(
+            'CREATE INDEX IF NOT EXISTS idx_master_transaksi_journal_code '
+            'ON master_transaksi (journal_code)'
+        )
         await session.commit()
 
         # fresh connection: the commit above released the one opened earlier
@@ -162,6 +211,7 @@ async def seed() -> None:
         await _seed_ref_lokasi(session)
         await _seed_employee_types(session, {o.id_kantor for o in offices})
         await _backfill_consumed_marks(session)
+        await _seed_journals(session, {o.id_kantor for o in offices})
         await session.commit()
 
 
@@ -515,6 +565,68 @@ async def _backfill_consumed_marks(session) -> None:
     conn = await session.connection()
     for sql in _CONSUMED_BACKFILL:
         await conn.exec_driver_sql(sql)
+
+
+# Jurnal default ala Odoo (addition 2026-12-02). Kode = journal_code; tipe
+# informatif saja — perilaku posting ditentukan setup_journal_default di bawah.
+_JOURNAL_SEED = (
+    ("GENERAL", "Jurnal Umum", "umum",
+     "Jurnal manual (JU), saldo awal (OB), penutupan buku (JCL)"),
+    ("PENJUALAN", "Jurnal Penjualan", "penjualan", "Invoice penjualan (JINV)"),
+    ("PEMBELIAN", "Jurnal Pembelian", "pembelian", "Invoice pembelian (PINV)"),
+    ("PEMBAYARAN", "Jurnal Pembayaran", "pembayaran", "Pembayaran kas/bank (JPAY)"),
+    ("ASET", "Jurnal Aset Tetap", "aset",
+     "Akuisisi (FAS), penyusutan (DEPR), disposisi (DSP)"),
+)
+# default kode_transaksi -> journal (konstanta kode ada di posting call sites:
+# doc_crud JINV/PINV, payments JPAY, assets FAS/DEPR/DSP, journal JU/OB, closing JCL)
+_JOURNAL_DEFAULT_SEED = (
+    ("JU", "GENERAL"), ("OB", "GENERAL"), ("JCL", "GENERAL"),
+    ("JINV", "PENJUALAN"), ("PINV", "PEMBELIAN"), ("JPAY", "PEMBAYARAN"),
+    ("FAS", "ASET"), ("DEPR", "ASET"), ("DSP", "ASET"),
+)
+
+
+async def _seed_journals(session, kantor_codes) -> None:
+    """Idempotent: create the Odoo-style journal masters + kode_transaksi
+    mapping for every kantor, then backfill journal_code on GL rows that were
+    posted before the feature existed (mapping first, GENERAL as last resort)."""
+    sj = await get_table("setup_journal")
+    jd = await get_table("setup_journal_default")
+    now = dt.datetime.now()
+    for kantor in kantor_codes:
+        for code, name, jtype, desc in _JOURNAL_SEED:
+            if await session.scalar(
+                select(func.count()).select_from(sj).where(
+                    sj.c.id_kantor == kantor, sj.c.journal_code == code)
+            ):
+                continue
+            await session.execute(insert(sj).values(
+                id_kantor=kantor, journal_code=code, journal_name=name,
+                journal_type=jtype, deskripsi=desc,
+                status_aktif=1, status_otorisasi=1, otorisasi_date=now,
+                status_data=1, create_date=now, create_user="system",
+            ))
+        for kode, jcode in _JOURNAL_DEFAULT_SEED:
+            if await session.scalar(
+                select(func.count()).select_from(jd).where(
+                    jd.c.id_kantor == kantor, jd.c.kode_transaksi == kode)
+            ):
+                continue
+            await session.execute(insert(jd).values(
+                id_kantor=kantor, kode_transaksi=kode, journal_code=jcode))
+    # backfill baris jurnal lama: ikut mapping kantor tsb, sisanya GENERAL —
+    # WHERE journal_code IS NULL bikin statement aman dijalankan tiap boot
+    conn = await session.connection()
+    await conn.exec_driver_sql(
+        """
+        UPDATE master_transaksi mt SET journal_code = COALESCE(
+            (SELECT d.journal_code FROM setup_journal_default d
+              WHERE d.id_kantor = mt.id_kantor AND d.kode_transaksi = mt.kode_transaksi),
+            'GENERAL')
+        WHERE mt.journal_code IS NULL
+        """
+    )
 
 
 async def _seed_employee_types(session, kantor_codes) -> None:

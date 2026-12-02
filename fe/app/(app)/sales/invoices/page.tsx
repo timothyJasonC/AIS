@@ -86,6 +86,14 @@ export default function SalesInvoicePage() {
           half: true,
           optionsFrom: { path: "/setup/terms", value: "id_terms", label: "terms_name" },
         },
+        // jurnal Odoo-style (2026-12-02) — kosong = mapping default kode JINV
+        {
+          key: "JournalCode",
+          label: "Journal",
+          type: "select",
+          half: true,
+          optionsFrom: { path: "/setup/journals", value: "journal_code", label: "journal_name" },
+        },
         { key: "Address", label: "Address", type: "textarea" },
         { key: "AddressQuote", label: "Quote To", type: "textarea" },
         { key: "DiscountPercent", label: "Discount (%)", type: "number", half: true },

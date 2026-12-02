@@ -38,14 +38,56 @@ async def next_package(session, kantor: str, counter_ref: str, prefix: str) -> s
     return f"{prefix}-{counter:05d}"
 
 
+# ---------------------------------------------------------------------------
+# Journal (Odoo-style, addition 2026-12-02): every GL line carries a
+# journal_code. Resolution order = explicit choice on the document/form >
+# setup_journal_default mapping for the kode_transaksi > DEFAULT_JOURNAL.
+# ---------------------------------------------------------------------------
+DEFAULT_JOURNAL = "GENERAL"
+
+
+async def _journal_exists(session, kantor: str, code: str) -> bool:
+    sj = await get_table("setup_journal")
+    return bool(await session.scalar(
+        select(func.count()).select_from(sj).where(
+            sj.c.id_kantor == kantor, sj.c.journal_code == code,
+            sj.c.status_data == 1)
+    ))
+
+
+async def resolve_journal(session, kantor: str, kode: str,
+                          explicit: str | None = None) -> str:
+    """The journal_code a posting of `kode` should carry. An explicit value is
+    validated against the active masters (400 on unknown code, like every other
+    account/journal reference in this app); mapping targets that no longer
+    exist fall back to the default journal instead of breaking posting."""
+    code = (explicit or "").strip().upper()
+    if code:
+        if not await _journal_exists(session, kantor, code):
+            raise ApiLogicError(f"journal {code!r} tidak dikenal (setup journals)")
+        return code
+    jd = await get_table("setup_journal_default")
+    mapped = await session.scalar(
+        select(jd.c.journal_code).where(jd.c.id_kantor == kantor,
+                                        jd.c.kode_transaksi == kode)
+    )
+    mapped = str(mapped or "").strip().upper()
+    if mapped and await _journal_exists(session, kantor, mapped):
+        return mapped
+    return DEFAULT_JOURNAL
+
+
 async def post_pairs(
     session: AsyncSession, user: dict, *, tgl, kode: str, no_dok: str,
     lines: list[tuple[str, str, float, str]],
     no_package: str | None = None, counter_ref: str = "PAYN", prefix: str = "PAY",
+    journal: str | None = None,
 ) -> str:
     """Insert balanced debit/credit pair lines for one journal entry.
 
     lines: [(acc_debit, acc_credit, nominal, keterangan), ...]. `tgl` is a date.
+    `journal` overrides the per-transaction-type default journal (Odoo-style:
+    documents may pick one, otherwise setup_journal_default decides).
     Returns the no_package used. Does NOT commit (caller owns the transaction).
     """
     if not lines:
@@ -65,6 +107,7 @@ async def post_pairs(
     ) or 0)
     now = datetime.now()
     userid, username = user.get("sub", ""), user.get("fullname", "")
+    jcode = await resolve_journal(session, kantor, kode, journal)
     for i, (d, c, nominal, ket) in enumerate(lines, start=1):
         if not d or not c or d == c:
             raise ApiLogicError(f"line {i}: akun debit/kredit wajib & harus berbeda")
@@ -78,7 +121,7 @@ async def post_pairs(
             no_account_debit="", no_account_credit="",
             acc_debit=d, acc_credit=c, no_dokumen=no_dok or pkg,
             nominal=round(float(nominal), 2), keterangan=ket, status_transaksi=1,
-            create_date=now, create_user=userid,
+            journal_code=jcode, create_date=now, create_user=userid,
         ))
     return pkg
 

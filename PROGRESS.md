@@ -1,6 +1,10 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-11-22 sesi 26 (lihat blok sesi 26: **logika branch/cabang
+> Status terakhir: 2026-12-02 sesi 27 (lihat blok sesi 27: **jurnal ala Odoo** —
+> master setup_journal + mapping default per kode_transaksi + journal_code di
+> master_transaksi, dropdown jurnal di form dokumen, filter journal di semua
+> laporan + export; bonus: UI Neraca 2 kolom AKTIVA|PASIVA full-width).
+> Sebelumnya 2026-11-22 sesi 26 (lihat blok sesi 26: **logika branch/cabang
 > DIHAPUS TOTAL** — journal tables ikut id_kantor, view_all_transaksi di-fix,
 > jurnal + laporan beneran kepisah per company). Sebelumnya 2026-11-22 sesi 25
 > (lihat blok sesi 25: **multi-company** —
@@ -20,7 +24,76 @@
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-11-22 sesi 26
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-12-02 sesi 27
+
+**JURNAL ALA ODOO: setiap transaksi tagged ke satu journal, laporan bisa
+filter by journal (permintaan user, keputusan via tanya-jawab: master
+`setup_journal` + kolom `journal_code` di `master_transaksi`; backfill otomatis
+lewat mapping `setup_journal_default`; dropdown jurnal di form tiap dokumen GL;
+filter jurnal di SEMUA laporan: Neraca, Laba Rugi, Trial Balance, drill-down
+lines + ikut ke export PDF/XLSX). Sesi yang sama: UI Neraca dirombak jadi 2
+kolom AKTIVA|PASIVA (bentukan mock user, warna/typo ikut design system yang
+ada) + full-width (`ReportSheet className` + plafon `main max-w-7xl` lepas
+khusus route `/reports/balance-sheet`).**
+
+1. **Skema (addition remake, pola analytic_account):** `setup_journal`
+   (id_kantor, journal_code(10) PK, journal_name, journal_type, deskripsi +
+   status/otorisasi/audit) + `setup_journal_default` (id_kantor,
+   kode_transaksi → journal_code). `journal_code varchar(10)` ditambah di
+   `master_transaksi`, `history_gl`, `transaction_invoice`, `advance_payment`,
+   `fixed_assets` + index `idx_master_transaksi_journal_code`. DDL ada di
+   `db/pg/schema.sql` DAN bootstrap idempoten `core/seed.py` (volume lama ikut
+   ALTER saat BE start — sudah terbukti: BE mati-live lalu reload, ALTER+seed+
+   backfill jalan tanpa langkah manual).
+   ⚠ PITFALL TERTEMUK: `view_all_transaksi` UNION `master_transaksi.*` +
+   `history_gl.*` → ALTER di satu tabel tanpa `history_gl` =
+   "each UNION query must have the same number of columns" → startup BE GAGAL.
+   history_gl WAJIB ikutALTER (sudah dicatat di komentar schema.sql & seed.py).
+2. **Seed & mapping default (core/seed.py::_seed_journals, idempoten):**
+   jurnal GENERAL/PENJUALAN/PEMBELIAN/PEMBAYARAN/ASET per kantor + mapping
+   JU,OB,JCL→GENERAL; JINV→PENJUALAN; PINV→PEMBELIAN; JPAY→PEMBAYARAN;
+   FAS,DEPR,DSP→ASET. Backfill GL lama: `UPDATE ... SET journal_code =
+   COALESCE(mapping,'GENERAL') WHERE journal_code IS NULL` (di dev DB terverifikasi
+   42 baris ke-tag sesuai distribusi kode).
+3. **Resolusi jurnal saat posting (`core/posting.py::resolve_journal`):**
+   eksplisit dari dokumen (divalidasi ke master aktif → ApiLogicError 400 kalau
+   tidak dikenal) > mapping setup_journal_default > GENERAL. `post_pairs()`
+   dapat param `journal`; SEMUA jalur tulis GL ikut: doc_crud authorize invoice
+   (baca header.journal_code), payments JPAY, assets FAS/DSP (header), DEPR
+   lewat mapping, manual journal `POST /journal` (body.journal), reversal
+   (warisi jurnal baris asli, fallback mapping), import commit (mapping per
+   kode, di-cache), seed_demo.py (dict sama dengan bootstrap).
+4. **API:** `register_setup("/setup/journals", ...)` (CRUD+authorize+io generik;
+   delete kena guard 'un-authorize dulu' — konsisten master lain) +
+   `GET/PUT /setup/journal-defaults` (union kode known∪terpakai∪mapped; PUT bulk,
+   kosong=hapus mapping). Laporan: param `journal` di /balance-sheet,
+   /balance-sheet/export, /balance-sheet/lines, /profit-loss(+export/lines),
+   /reports/trial-balance(+export) — dibenang ke _signed_balances/_window_
+   movement/_account_lines/_leg_sums; meta.journal di-blas di subtitle export
+   (reports_export._meta) & subjudul halaman.
+5. **FE:** komponen bersama `components/journal.tsx` (useJournals + JournalSelect;
+   cache 1 fetch, baca cross-module pola gl-accounts, empty = "Semua Jurnal"/
+   "Default (mapping)"). Halaman baru Setup>Journals = EntityCrudPage + kartu
+   mapping (gate level>=2). Field jurnal: sales & purchase invoices
+   (FieldDef `JournalCode` optionsFrom /setup/journals — auto masuk body
+   DocPage), payments & journal editor (Select + body.journal), assets form
+   (AssetFormState.journal ↔ kolom journal_code via normalisasi di BE update).
+   Filter jurnal di 3 halaman laporan (+ exportQuery + GLTable lineQuery/key).
+6. **Uji API live (admin, kantor 02040001):** filter balance-sheet PENJUALAN
+   10.000.000 + GENERAL 1.672.000.000 = all 1.682.400.000 & balance per jurnal;
+   trial-balance PEMBAYARAN D=K=3.100.000; lines 1101 5 baris vs 2 baris
+   (GENERAL); export pdf 200 (3102 B) xlsx 200 (5575 B); POST /journal override
+   PENJUALAN + default GENERAL + jurnal tak dikenal→400; CRUD jurnal create/
+   update/authorize/delete penuh; mapping roundtrip JPAY→GENERAL→PEMBAYARAN ok.
+   Data uji dibersihin fisik (4 paket smoke + 1 MJE BANK + setup_journal BANK,
+   totals persis kembali 1.682.400.000). tsc bersih; fe rebuilt (halaman 200,
+   chunk Baru ada di image); BE hot-reload. NB: di app ini "reverse" =
+   replace (baris asli status 2 keluar dari saldo, mirror masuk) — bukan
+   netralisasi Odoo; TIDAK diubah di sesi ini.
+7. Klik-uji browser user BELUM (halaman Setup>Journals, filter laporan, form
+   dokumen).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-11-22 sesi 26
 
 **LOGIKA BRANCH/CABANG DIHAPUS TOTAL → jurnal + laporan kepisah per company
 (permintaan user: "semua logic branch hapus aja, kita mainnya udah pake company,

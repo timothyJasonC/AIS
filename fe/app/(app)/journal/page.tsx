@@ -15,6 +15,7 @@ import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { ImportDialog } from "@/components/io";
 import { SearchSelect } from "@/components/search_select";
+import { JournalSelect } from "@/components/journal";
 import { Badge, Button, DatePicker, Dialog, Field, Input, Select, formatCell } from "@/components/ui";
 
 const rp = (n: number) => new Intl.NumberFormat("id-ID").format(Math.round(n * 100) / 100);
@@ -58,6 +59,8 @@ function JournalEditor({
 }) {
   const [tanggal, setTanggal] = useState(iso(new Date()));
   const [kode, setKode] = useState("JU");
+  // jurnal Odoo-style (2026-12-02): kosong = mapping default per kode
+  const [journal, setJournal] = useState("");
   const [noDok, setNoDok] = useState("");
   const [ket, setKet] = useState("");
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
@@ -83,6 +86,7 @@ function JournalEditor({
         body: {
           tanggal_transaksi: tanggal,
           kode_transaksi: kode,
+          journal,
           no_dokumen: noDok,
           keterangan: ket,
           lines: clean.map((l) => ({
@@ -116,6 +120,9 @@ function JournalEditor({
             <option value="JU">JU — Jurnal Umum</option>
             <option value="OB">OB — Saldo Awal</option>
           </Select>
+        </Field>
+        <Field label="Journal">
+          <JournalSelect value={journal} onChange={setJournal} emptyLabel="Default (mapping)" className="min-w-48" />
         </Field>
         <Field label="No. Dokumen">
           <Input value={noDok} onChange={(e) => setNoDok(e.target.value)} placeholder="kosong = otomatis" className="min-w-40" />

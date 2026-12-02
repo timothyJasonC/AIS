@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Button, DatePicker, Field } from "@/components/ui";
+import { JournalSelect } from "@/components/journal";
 import {
   FilterBar,
   GLTable,
@@ -67,6 +68,8 @@ const TOTAL_LABEL: Record<string, string> = {
 export default function ProfitLossPage() {
   // inquiry tunggal — awal periode otomatis 1 Januari tahun tanggal tsb
   const [to, setTo] = useState(iso(new Date()));
+  // filter jurnal (addition 2026-12-02) — kosong = semua jurnal
+  const [journal, setJournal] = useState("");
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -75,14 +78,14 @@ export default function ProfitLossPage() {
     setLoading(true);
     setError("");
     try {
-      setData(await api<Data>("/profit-loss", { query: { to } }));
+      setData(await api<Data>("/profit-loss", { query: { to, journal } }));
     } catch (e: any) {
       setError(e.message);
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [to]);
+  }, [to, journal]);
 
   useEffect(() => {
     load();
@@ -95,6 +98,9 @@ export default function ProfitLossPage() {
       <FilterBar>
         <Field label="Sampai Tanggal (akumulasi 1 Januari)">
           <DatePicker value={to} onChange={setTo} className="min-w-40" />
+        </Field>
+        <Field label="Journal">
+          <JournalSelect value={journal} onChange={setJournal} className="min-w-48" />
         </Field>
         <Button onClick={load} disabled={loading} className="mt-6">
           {loading ? "Memuat…" : "Terapkan"}
@@ -110,12 +116,12 @@ export default function ProfitLossPage() {
       {data && s && (
         <ReportSheet
           exportPath="/profit-loss"
-          exportQuery={{ to }}
+          exportQuery={{ to, journal }}
           fileNameBase={`laba-rugi-${data.meta.from}_${to}`}
         >
           <ReportTitle
             title="LAPORAN LABA RUGI"
-            subtitle={`Akumulasi ${tglID(data.meta.from)} s.d. ${tglID(data.meta.to)}`}
+            subtitle={`Akumulasi ${tglID(data.meta.from)} s.d. ${tglID(data.meta.to)}${journal ? ` · Jurnal ${journal}` : ""}`}
           />
 
           {data.sections.map((sec) => (
@@ -124,10 +130,10 @@ export default function ProfitLossPage() {
                 {SECTION_LABEL[sec.label] ?? sec.label}
               </h2>
               <GLTable
-                key={`${sec.label}-${to}`}
+                key={`${sec.label}-${to}-${journal}`}
                 rows={sec.rows}
                 linesPath="/profit-loss/lines"
-                lineQuery={{ to }}
+                lineQuery={{ to, journal }}
               />
               <SummaryLine label={TOTAL_LABEL[sec.label] ?? `Total ${sec.label}`} value={sec.total} />
             </section>

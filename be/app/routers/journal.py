@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.metadata import get_table
-from ..core.posting import next_package
+from ..core.posting import next_package, resolve_journal
 from ..core.security import get_current_user
 from ..core.service import ApiLogicError, commit_or_400, ctx, envelope, row_to_json
 from ..core.uploadgrid import read_grid
@@ -265,6 +265,9 @@ async def journal_create(
                 raise ApiLogicError(f"line {i}: account {acc} is a group header, post on a leaf account")
         clean_lines.append((d, c, nominal, str(ln.get("keterangan") or "").strip() or ket))
 
+    # jurnal ala Odoo (2026-12-02): body.journal overriding; kosong = mapping
+    # kode_transaksi default dari setup_journal (lihat core/posting.resolve_journal)
+    jcode = await resolve_journal(session, kantor, kode, str(body.get("journal") or ""))
     mt = await get_table("master_transaksi")
     pkg = await _next_package(session, kantor)
     base_reg = int(await session.scalar(
@@ -280,7 +283,7 @@ async def journal_create(
             no_account_debit="", no_account_credit="",
             acc_debit=d, acc_credit=c, no_dokumen=no_dok or pkg,
             nominal=nominal, keterangan=ln_ket, status_transaksi=1,
-            create_date=now, create_user=userid,
+            journal_code=jcode, create_date=now, create_user=userid,
         ))
     await commit_or_400(session)
     return envelope(id_register=pkg)
@@ -375,6 +378,10 @@ async def journal_reverse(
             "— tidak bisa di-reverse lagi"))
 
     pkg = await next_package(session, kantor, "RVLN", "RVL")
+    # reversal mengikuti jurnal baris aslinya (fallback mapping kode — lihat
+    # core/posting.resolve_journal)
+    jcode = str(legs[0]._mapping.journal_code or "").strip() or \
+        await resolve_journal(session, kantor, kode)
     base_reg = int(await session.scalar(
         select(func.coalesce(func.max(mt.c.reg_no), 0)).where(mt.c.id_kantor == kantor)
     ) or 0)
@@ -391,7 +398,8 @@ async def journal_reverse(
             acc_debit=m.acc_credit, acc_credit=m.acc_debit,  # SWAP = mirror
             no_dokumen=m.no_dokumen or pkg, nominal=m.nominal,
             keterangan=("Reversal " + str(m.keterangan or "")).strip(),
-            status_transaksi=1, create_date=now, create_user=userid,
+            status_transaksi=1, journal_code=jcode,
+            create_date=now, create_user=userid,
         ))
     await session.execute(
         update(mt).where(mt.c.id_kantor == kantor, mt.c.no_package == no_package,
@@ -639,6 +647,7 @@ async def journal_import_commit(
     now = datetime.now()
     userid, username = user.get("sub", ""), user.get("fullname", "")
     inserted, results = 0, []
+    jcache: dict[str, str] = {}  # jurnal per kode dari mapping default (import tidak punya picker)
     for key, g in groups.items():
         pkg = g["pkg"]
         try:
@@ -655,6 +664,9 @@ async def journal_import_commit(
                 else:
                     pkg = await _next_package(session, kantor)
                 for v in g["rows"]:
+                    kode_str = str(v["kode"])
+                    if kode_str not in jcache:
+                        jcache[kode_str] = await resolve_journal(session, kantor, kode_str)
                     base_reg += 1
                     await session.execute(insert(mt).values(
                         id_kantor=kantor, id_cabang=cabang, flag_status=0, userid=userid, username=username,
@@ -663,6 +675,7 @@ async def journal_import_commit(
                         no_account_debit="", no_account_credit="",
                         acc_debit=v["d"], acc_credit=v["c"], no_dokumen=v["dok"] or pkg,
                         nominal=v["nominal"], keterangan=v["ket"], status_transaksi=1,
+                        journal_code=jcache[kode_str],
                         create_date=now, create_user=userid,
                     ))
                     inserted += 1

@@ -30,6 +30,7 @@ export function ReportSheet({
   exportPath,
   exportQuery,
   fileNameBase,
+  className = "max-w-4xl",
 }: {
   children: React.ReactNode;
   /** API path without /export, e.g. "/balance-sheet" */
@@ -38,6 +39,8 @@ export function ReportSheet({
   exportQuery?: Record<string, string | undefined>;
   /** download file name without extension, e.g. "neraca-2026-11-08" */
   fileNameBase?: string;
+  /** width cap for the sheet, default max-w-4xl; pass "max-w-none" for wide 2-col reports */
+  className?: string;
 }) {
   const user = getUser();
   const [busy, setBusy] = useState<"" | "pdf" | "xlsx">("");
@@ -68,7 +71,7 @@ export function ReportSheet({
 
   const btn = "flex items-center gap-1.5 text-sm text-slate-600 border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50";
   return (
-    <div className="max-w-4xl mx-auto print:max-w-none">
+    <div className={`${className} mx-auto print:max-w-none`}>
       <div className="bg-white border border-slate-200 shadow-sm rounded-sm px-10 py-8 print:border-0 print:shadow-none print:px-4">
         <div className="flex items-start justify-between border-b-2 border-brand-600 pb-4 mb-6">
           <div>

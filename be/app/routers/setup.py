@@ -352,6 +352,92 @@ register_setup("/setup/employee-types", "setup_employee_type", "id_type",
 register_setup("/setup/fiscal-types", "setup_fixed_asset_fiscal_type", "id_fiscal_type", name_col="fiscal_type_name", required=("id_fiscal_type","fiscal_type_name"))
 register_setup("/setup/asset-types", "setup_fixed_asset_type", "id_asset_type", name_col="asset_type_name", required=("id_asset_type","asset_type_name"))
 
+# ---------------------------------------------------------------- journals
+# Odoo-style journal master (addition 2026-12-02 — setup_journal +
+# setup_journal_default ada di schema.sql & bootstrap seed.py). CRUD-nya
+# generik; di bawah ada editor mapping kode_transaksi -> jurnal default yang
+# dipakai core/posting.resolve_journal kalau dokumen tidak memilih sendiri.
+register_setup("/setup/journals", "setup_journal", "journal_code",
+               name_col="journal_name", kantor_only=True,
+               required=("journal_code", "journal_name"),
+               list_cols=("journal_code", "journal_name", "journal_type", "deskripsi",
+                          "status_aktif", "status_otorisasi"))
+
+# Kode GL posting yang dikenal app (konstanta ada di call-site: doc_crud
+# JINV/PINV, payments JPAY, assets FAS/DEPR/DSP, journal JU/OB, closing JCL —
+# setup_transaksi legacy tidak dikonsumsi posting, jadi label diambil dari
+# tabel kecil ini + kode yang benar-benar pernah dipakai di GL).
+TRX_KODE_LABELS = {
+    "JU": "Jurnal manual", "OB": "Saldo awal (opening balance)",
+    "JCL": "Penutupan buku (closing)", "JINV": "Invoice penjualan",
+    "PINV": "Invoice pembelian", "JPAY": "Pembayaran kas/bank",
+    "FAS": "Akuisisi aset tetap", "DEPR": "Penyusutan aset", "DSP": "Disposisi aset",
+}
+
+
+@router.get("/setup/journal-defaults")
+async def journal_defaults(
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Baris editor mapping: union(kode known, kode pernah dipakai di GL, kode
+    yang sudah dipetakan). journal_code kosong = belum dipetakan (posting
+    jatuh ke GENERAL)."""
+    kantor, _ = ctx(user)
+    mt = await get_table("master_transaksi")
+    sjd = await get_table("setup_journal_default")
+    used = {str(r[0]) for r in await session.execute(
+        select(mt.c.kode_transaksi).where(mt.c.id_kantor == kantor).distinct())}
+    mapped = {str(r.kode_transaksi): str(r.journal_code or "")
+              for r in (await session.execute(
+                  select(sjd).where(sjd.c.id_kantor == kantor))).all()}
+    rows = [{"kode_transaksi": kode,
+             "label": TRX_KODE_LABELS.get(kode, ""),
+             "journal_code": mapped.get(kode, "")}
+            for kode in sorted(set(TRX_KODE_LABELS) | used | set(mapped))]
+    return {"rows": rows}
+
+
+@router.put("/setup/journal-defaults")
+async def journal_defaults_save(
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Bulk upsert: [{kode_transaksi, journal_code}] — journal_code kosong
+    menghapus mapping (reset ke default GENERAL)."""
+    from sqlalchemy import delete, insert, update
+    kantor, _ = ctx(user)
+    sjd = await get_table("setup_journal_default")
+    sj = await get_table("setup_journal")
+    active = {str(r[0]) for r in await session.execute(
+        select(sj.c.journal_code).where(sj.c.id_kantor == kantor,
+                                        sj.c.status_data == 1))}
+    for row in body.get("rows") or []:
+        kode = str(row.get("kode_transaksi") or "").strip().upper()
+        jcode = str(row.get("journal_code") or "").strip().upper()
+        if not kode:
+            continue
+        if jcode and jcode not in active:
+            raise ApiLogicError(f"journal {jcode!r} tidak dikenal untuk kode {kode}")
+        exists = await session.scalar(
+            select(func.count()).select_from(sjd).where(
+                sjd.c.id_kantor == kantor, sjd.c.kode_transaksi == kode)
+        )
+        if not jcode:
+            if exists:
+                await session.execute(delete(sjd).where(
+                    sjd.c.id_kantor == kantor, sjd.c.kode_transaksi == kode))
+        elif exists:
+            await session.execute(update(sjd).where(
+                sjd.c.id_kantor == kantor, sjd.c.kode_transaksi == kode
+            ).values(journal_code=jcode))
+        else:
+            await session.execute(insert(sjd).values(
+                id_kantor=kantor, kode_transaksi=kode, journal_code=jcode))
+    await commit_or_400(session)
+    return envelope(message="Mapping jurnal default disimpan.")
+
 
 # ref_valuta / ref_negara / ref_dati2 are standalone legacy lookup tables (NOT
 # ref_umum_detil). FE pickers hit this with SearchSelect's contract: q1 ILIKE

@@ -16,6 +16,7 @@ import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
 import { ListPagination } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
+import { JournalSelect } from "@/components/journal";
 import { Button, DatePicker, Dialog, Field, Input, Select, StatusBadges, formatCell } from "@/components/ui";
 
 const rp = (n: number) => new Intl.NumberFormat("id-ID").format(Math.round(n * 100) / 100);
@@ -78,6 +79,8 @@ function PaymentEditor({
   const [desc, setDesc] = useState(String(editing?.header?.deskripsi ?? ""));
   const [metode, setMetode] = useState(initMetode);
   const [cash, setCash] = useState(String(editing?.header?.cash_account ?? (initMetode === "BANK" ? "1102" : "1101")));
+  // jurnal Odoo-style (2026-12-02): kosong = mapping default kode JPAY
+  const [journal, setJournal] = useState(String(editing?.header?.journal_code ?? ""));
   const [lines, setLines] = useState<PayLine[]>(
     editing?.lines?.length
       ? editing.lines.map((l: any) => ({
@@ -117,6 +120,7 @@ function PaymentEditor({
         id_customer_and_vendor: partner,
         payment_type: metode,
         cash_account: cash,
+        journal,
         deskripsi: desc,
         lines: clean.map((l) => ({ id_transaction_invoice: l.id_transaction_invoice, amount: parseFloat(l.amount) })),
       };
@@ -170,6 +174,9 @@ function PaymentEditor({
         </Field>
         <Field label="Akun Kas / Bank" required>
           <AccountSelect value={cash} onChange={setCash} className="min-w-48" />
+        </Field>
+        <Field label="Journal">
+          <JournalSelect value={journal} onChange={setJournal} emptyLabel="Default (mapping)" className="min-w-48" />
         </Field>
         <Field label="No. PO / Referensi">
           <Input value={po} onChange={(e) => setPo(e.target.value)} placeholder="opsional" className="min-w-40" />
