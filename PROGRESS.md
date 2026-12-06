@@ -1,6 +1,13 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-12-02 sesi 27 (lihat blok sesi 27: **jurnal ala Odoo** —
+> Status terakhir: 2026-12-04 sesi 28 (lihat blok sesi 28: **Jurnal Saldo Awal
+> Item** — port fitur "jurnal umum dari item" app lama: otorisasi item mem-post
+> jurnal OB (Dr akun persediaan item / Kr akun saldo awal kantor) lewat
+> core/opening.py + hook after_authorize di masters, batal-otorisasi mem-void;
+> GET/PUT /items/{id}/gl-account + /setup/company-gl; kartu FE di record item &
+> Setup>Journals; script backfill post_item_openings. Flow lama diverifikasi
+> live di container MariaDB temp (tmp-legacy-db/)).
+> Sebelumnya 2026-12-02 sesi 27 (lihat blok sesi 27: **jurnal ala Odoo** —
 > master setup_journal + mapping default per kode_transaksi + journal_code di
 > master_transaksi, dropdown jurnal di form dokumen, filter journal di semua
 > laporan + export; bonus: UI Neraca 2 kolom AKTIVA|PASIVA full-width).
@@ -24,7 +31,92 @@
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-12-02 sesi 27
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-12-04 sesi 28
+
+**JURNAL SALDO AWAL ITEM (fitur lama "jurnal umum di item" yang kelupaan diport;
+user minta implement). Flow lama DIVERIFIKASI LIVE: dump schema-only
+`Database/median-20261102.sql` di-restore ke MariaDB 11.4 container temp
+(`median/tmp-legacy-db/docker-compose.yml`, port 13306, root/tmproot,
+WAJIB `--lower-case-table-names=1` karena SP lama nulis `Setup_Transaksi`
+uppercase — jalan di Windows doang; `e2e-test.sql` = repro test sintetis,
+semua objek tabel/SP nambah di DB itu TIDAK menular ke file SQL manapun).
+Hasil: Pages/Items.aspx (BUKAN Registration/Items.aspx — itu kode mati, semua
+call opening balance di-comment) act=4 → SP
+`transaksi_item_opening_balance_create` → jurnal 007002000 DEBIT
+`item_gl_account.acc_item_inventory` (fallback `setup_references
+.acc_item_inventory`) KREDIT `setup_kantor_gl.gl_opening_balance`, nominal
+qty×unit_price, per baris OB bulan berjalan flag_data=0 status_otorisasi=0 →
+post + tandai status_otorisasi=1; update/delete item → `master_transaksi_cancel`
+(status 1→2). ⚠ BUG lama yang SENGAJA TIDAK diport: SP nelen error posting —
+OB row tetep ke-mark otorisasi + Proses=1 padahal jurnal gak jadi (keliatan di
+test run pertama). Container legacy masih hidup: `docker compose -f
+median/tmp-legacy-db/docker-compose.yml down -v` + hapus folder itu kalau
+sudah tidak perlu.**
+
+1. **Trigger = otorisasi item** (parity lama). `register_master` sekarang punya
+   param `after_authorize(session, user, row_id, status)` (masters.py) —
+   dipanggil setelah `set_authorized`, sebelum commit (satu transaksi: posting
+   gagal → otorisasi ikut batal, 400). Item = `_item_opening_on_authorize`:
+   status 1 → `post_item_opening`, status 0 → `void_item_opening`. Delete
+   gak perlu hook (soft_delete udah nolak baris terotorisasi — un-authorize
+   duluan yang ngosongin jurnal).
+2. **`be/app/core/opening.py` (baru)** — satu-satunya penulis jurnal OB item:
+   `post_item_opening(session, user, item_id)` idempoten, jalan per baris OB
+   (`post_pairs` kode **"OB"** — kode remake utk saldo awal, mapping jurnal
+   GENERAL udah ada; no_dokumen=id item; paket `OBI-nnnnn` counter ref_sys
+   `OBIN`; tgl = tanggal baris; keterangan "Saldo Awal Item x — nama"):
+   Dr = `item_gl_account.acc_item_inventory` > `setup_references
+   .acc_item_inventory` > fallback demo `1104`; Kr = `setup_kantor_gl
+   .gl_opening_balance` > `setup_references.acc_opening_balance` > fallback
+   `3101`. Akun configured divalidasi leaf+exist (400), blank = default (DB
+   dev setup_kantor_gl/setup_references KOSONG, jadi default harus ada).
+   `void_item_opening` = `void_legs` OB (status→0, bukan 2 ala lama — sama
+   seperti pola payments/closing remake) + lepas penanda baris.
+3. **KEPUTUSAN PENTING — baris yang di-jurnal = `flag_data=1`** (bukan 0 ala
+   lama): di remake baris `flag_data=1`-lah yang menghidupi ledger stok
+   (`stock.py::_carry`/`rebuild_stock` baca itu; `inventory.py` fallback juga).
+   Jurnal yang sama persis bikin GL Persediaan == item.current_total. Baris
+   flag_data=0 (artefak lama/draft) diabaikan. `_item_initial_stock` (StokAwal
+   saat create) ditulis `status_otorisasi=0` (= "belum di-jurnal GL", semantik
+   lama) — sebelumnya 1. Idempotensi: item sudah punya jurnal OB aktif → hanya
+   baris status_otorisasi=0 baru yang ikut; belum punya sama sekali → semua
+   flag_data=1 di-post (menangkan backfill data lama).
+4. **API baru:** `GET/PUT /items/{id}/gl-account` (override akun persediaan per
+   item + info: effective debit/credit, daftar baris OB + status post, paket
+   jurnal aktif) dan `GET/PUT /setup/company-gl` (setup_kantor_gl
+   .gl_opening_balance kantor aktif; kosong = balik default). Keduanya di
+   routers/masters.py & setup.py.
+5. **FE:** kartu `components/item_opening_card.tsx` di footer record item
+   (tabel saldo awal + badge diposting/belum, picker akun persediaan
+   SearchSelect /setup/gl-accounts filter non-header, chip paket OBI) dan
+   `CompanyGlCard` = kartu **"Akun Awal Item"** (kredit gl_opening_balance +
+   effective) — diminta user 2026-12-06 dipindah PALING ATAS `/setup/journals`
+   (di bawah, dropdown SearchSelect-nya mentok viewport) dan di-rename dari
+   "Akun Saldo Awal Kantor".
+   Jurnal OB otomatis muncul di halaman Jurnal Umum (kode OB, inquiry detail
+   kode+no_dok+tanggal).
+6. **Backfill:** `docker compose exec -T be python -m
+   app.scripts.post_item_openings [--kantor X] [--dry-run]` — utk item
+   terotorisasi YANG SUDAH ADA sebelum fitur ini (tombol otorisasi gak pernah
+   ditekan ulang). Item baru: cukup otorisasi biasa.
+7. **Uji API live (kantor 02040001):** create item StokAwal 50@1000 → OB row
+   flag_data=1 status 0 → authorize → 1 pasang `OBI-00001` Dr 1104/Kr 3101
+   50.000 + baris ditandai; re-authorize → tetap 1 (idempoten); un-authorize →
+   kaki status 0 + baris balik 0; re-authorize → posting ulang; item dgn baris
+   flag_data=0 saja → 0 jurnal; override akun item (PUT 1101) → jurnal Dr 1101;
+   company-gl PUT 3102 → re-auth jadi Kr 3102; PUT header/nonexist → 400;
+   trial-balance & Neraca balance (total aset = kewajiban+modal, akun 1104 &
+   3101 bergerak persis +50.000); backfill dry-run scanned=3 posted=0. SEMUA
+   data uji dipurge fisik (item 00007/00008 + jurnal + ledger + ref_sys OBIN +
+   setup_kantor_gl + item_gl_account — dev DB balik persis kondisi awal).
+   tsc bersih; FE rebuilt & serve (chunk kartu baru ada di image); BE reload.
+8. **Klik-uji browser user BELUM** (halaman record item kartu Jurnal Saldo
+   Awal, Setup>Journals kartu akun saldo awal, entry OB di Jurnal Umum).
+   NB: sempat jalan pakai override port sementara (db 5444, fe 3001) karena
+   5433/3000 lagi dipakai proses lain di host; override sudah DIHAPUS dan
+   stack kembali ke `docker-compose.yml` normal (db 5433, be 8000, fe 3000).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-12-02 sesi 27
 
 **JURNAL ALA ODOO: setiap transaksi tagged ke satu journal, laporan bisa
 filter by journal (permintaan user, keputusan via tanya-jawab: master

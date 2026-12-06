@@ -15,11 +15,12 @@ import datetime as dt
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Body, Depends, Query
-from sqlalchemy import func, insert, or_, select
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.metadata import get_table
+from ..core.opening import _gl_leaf, opening_accounts, post_item_opening, void_item_opening
 from ..core.params import map_payload
 from ..core.registry import register_io
 from ..core.security import get_current_user
@@ -106,6 +107,7 @@ def register_master(
     list_cols: tuple[str, ...] = (),
     after_create=None,  # async (session, user, values, body) — item stok awal
     after_update=None,  # async (session, user, values, body) — item edit Stok Saat Ini
+    after_authorize=None,  # async (session, user, row_id, status) — item jurnal OB
 ):
     """Registers GET/POST/PUT/DELETE/{id} + /{id}/authorize for one master.
     `list_cols` projects the list query down to what the grid + edit form
@@ -240,6 +242,10 @@ def register_master(
         status = int(body.get("status", 1))
         await set_authorized(session, table, id_col, row_id, user, status,
                              cabang_scoped=cabang_scoped)
+        if after_authorize is not None:
+            # e.g. item: authorize posts the opening-balance GL journal,
+            # un-authorize voids it again (core/opening.py)
+            await after_authorize(session, user, row_id, status)
         await commit_or_400(session)
         return envelope(id_register=row_id)
 
@@ -299,9 +305,12 @@ async def _item_initial_stock(session, user, values, body):
         item_unit=str(values.get("item_unit") or "").strip() or None,
         unit_price=price if price > 0 else None,
         total=(price * qty).quantize(_Q2), flag_data=1,
-        # same shape as the seeded openings (status_trx is NOT NULL in the
-        # legacy schema, and the demo rows are auto-authorized)
-        status_trx=1, status_otorisasi=1, otorisasi_date=now,
+        # status_trx NOT NULL in the legacy schema. status_otorisasi=0 here
+        # means "belum diposting ke GL" (legacy semantics): the opening-balance
+        # journal (OB) is written when the ITEM is authorized — see
+        # _item_opening_on_authorize / core/opening.py. The stock engine
+        # ignores this flag (it keys on flag_data=1).
+        status_trx=1, status_otorisasi=0,
         create_date=now, create_user=user.get("sub", ""),
     ))
 
@@ -362,6 +371,20 @@ async def _item_stock_edit(session, user, values, body):
     await post_document(session, user, STOCK_DOCS["item_adjustment"], ident, header)
 
 
+async def _item_opening_on_authorize(session, user, row_id, status):
+    """Jurnal umum dari item (port flow lama): otorisasi item mem-posting
+    jurnal Saldo Awal (kode OB, debit akun persediaan item / kredit akun
+    saldo awal kantor) untuk semua baris item_opening_balance yang belum
+    diposting; batal-otorisasi mem-void kaki jurnalnya + membuka kembali
+    penanda baris. Satu transaksi dgn toggle otorisasi — kalau posting gagal
+    (mis. akun GL tidak valid) otorisasi ikut batal, tidak seperti SP lama
+    yang menelan error."""
+    if status == 1:
+        await post_item_opening(session, user, row_id)
+    else:
+        await void_item_opening(session, user, row_id)
+
+
 register_master(
     path="/items", table="item", id_col="id_item", ref_code="ITEMS", name_col="nama_item",
     search_cols=("id_item", "nama_item", "item_unit"),
@@ -373,7 +396,110 @@ register_master(
                "status_aktif", "status_otorisasi"),
     after_create=_item_initial_stock,
     after_update=_item_stock_edit,
+    after_authorize=_item_opening_on_authorize,
 )
+
+
+# ---------- item GL account mapping (legacy "Item GL Account" tab) ----------
+# Legacy stored per-item overrides in item_gl_account (the transaksi_*_update
+# SPs read acc_item_inventory first, setup_references second). Only the
+# inventory account is exposed by the remake UI — it is the DEBIT side of the
+# item opening-balance journal (core/opening.py); blank = fall back to the
+# company default (setup_references / demo COA 1104).
+
+@router.get("/items/{row_id}/gl-account")
+async def item_gl_account_get(
+    row_id: str,
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Card /items/{id}/gl-account: akun persediaan item (override), akun
+    efektif hasil resolusi rantai (core/opening), baris saldo awal + status
+    posting GL-nya, dan paket jurnal OB aktif (untuk link inquiry)."""
+    kantor, _ = ctx(user)
+    igl = await get_table("item_gl_account")
+    row = (await session.execute(
+        select(igl).where(igl.c.id_kantor == kantor, igl.c.id_item == row_id)
+    )).first()
+    acc = str((row._mapping.acc_item_inventory if row else "") or "").strip()
+    debit, kredit = await opening_accounts(session, kantor, row_id)
+    acc_name = ""
+    if acc:
+        sg = await get_table("setup_gl_master")
+        acc_name = str(await session.scalar(
+            select(sg.c.account_name).where(
+                sg.c.id_kantor == kantor, sg.c.account_no == acc)
+        ) or "")
+
+    ob = await get_table("item_opening_balance")
+    # flag_data=1 only: the rows that feed the stock ledger and the OB journal
+    # (core/opening). Legacy flag_data=0 draft rows are not shown — they never
+    # post and would render as permanently "belum".
+    rows = (await session.execute(
+        select(ob).where(ob.c.id_kantor == kantor, ob.c.id_item == row_id,
+                         ob.c.flag_data == 1)
+        .order_by(ob.c.tanggal, ob.c.reg_no)
+    )).all()
+    openings = [row_to_json(dict(r._mapping)) for r in rows]
+
+    mt = await get_table("master_transaksi")
+    legs = (await session.execute(
+        select(mt.c.no_package).where(
+            mt.c.id_kantor == kantor, mt.c.kode_transaksi == "OB",
+            mt.c.no_dokumen == row_id, mt.c.status_transaksi == 1)
+        .group_by(mt.c.no_package).order_by(mt.c.no_package)
+    )).all()
+    return {"acc_item_inventory": acc or None,
+            "acc_item_inventory_name": acc_name or None,
+            "effective": {"debit": debit, "credit": kredit},
+            "openings": openings,
+            "packages": [str(r._mapping.no_package) for r in legs]}
+
+
+@router.put("/items/{row_id}/gl-account")
+async def item_gl_account_put(
+    row_id: str,
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, cabang = ctx(user)
+    acc = str(body.get("acc_item_inventory") or "").strip() or None
+    it = await get_table("item")
+    found = await session.scalar(
+        select(func.count()).select_from(it).where(
+            it.c.id_kantor == kantor, it.c.id_item == row_id, it.c.status_data == 1)
+    )
+    if not found:
+        raise ApiLogicError("item tidak ditemukan")
+    name = None
+    if acc:
+        await _gl_leaf(session, kantor, acc)
+        sg = await get_table("setup_gl_master")
+        name = await session.scalar(
+            select(sg.c.account_name).where(sg.c.id_kantor == kantor,
+                                            sg.c.account_no == acc))
+    igl = await get_table("item_gl_account")
+    row = (await session.execute(
+        select(igl.c.id_cabang).where(igl.c.id_kantor == kantor,
+                                      igl.c.id_item == row_id).limit(1)
+    )).first()
+    if row is None:
+        if acc is None:
+            return envelope(message="Tidak ada akun untuk dihapus.")
+        await session.execute(insert(igl).values(
+            id_kantor=kantor, id_cabang=cabang, id_item=row_id,
+            acc_item_inventory=acc, acc_item_inventory_name=name,
+        ))
+        await commit_or_400(session)
+        return envelope(message="Akun persediaan item disimpan.",
+                        id_register=row_id)
+    await session.execute(update(igl).where(
+        igl.c.id_kantor == kantor, igl.c.id_item == row_id
+    ).values(acc_item_inventory=acc, acc_item_inventory_name=name))
+    await commit_or_400(session)
+    return envelope(message="Akun persediaan item disimpan.",
+                    id_register=row_id)
 register_master(
     path="/customers", table="customer", id_col="id_customer", ref_code="CSTMR", name_col="nama_customer",
     search_cols=("id_customer", "nama_customer", "email_customer"),

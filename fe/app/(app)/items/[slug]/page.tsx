@@ -5,6 +5,7 @@
 import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
 import { ItemGroupingCard } from "@/components/item_grouping_card";
+import { ItemOpeningCard } from "@/components/item_opening_card";
 import { idFromSlug } from "@/lib/slug";
 import { ITEM_FORM_FIELDS } from "../fields";
 
@@ -47,7 +48,12 @@ export default function ItemDetailPage() {
           ],
         },
       ]}
-      footer={<ItemGroupingCard idItem={id} />}
+      footer={
+        <>
+          <ItemOpeningCard idItem={id} />
+          <ItemGroupingCard idItem={id} />
+        </>
+      }
     />
   );
 }

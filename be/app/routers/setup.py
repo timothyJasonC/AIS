@@ -18,7 +18,7 @@ Legacy quirk kept: /setup/terms has no DELETE (the setup_terms_delete SP never
 existed in this DB); rows are effectively removed by soft-deleting via SQL.
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.company import create_company, list_companies
@@ -437,6 +437,84 @@ async def journal_defaults_save(
                 id_kantor=kantor, kode_transaksi=kode, journal_code=jcode))
     await commit_or_400(session)
     return envelope(message="Mapping jurnal default disimpan.")
+
+
+# ---------------------------------------------------------------------------
+# Company GL defaults (setup_kantor_gl / setup_references) — the KREDIT side
+# of the item opening-balance journal (core/opening.py). Legacy read
+# setup_kantor_gl.gl_opening_balance per kantor+branch, then fell back to
+# setup_references.acc_opening_balance; the remake exposes BOTH columns per
+# kantor (setup_references is PK id_kantor only). Blank = demo default 3101.
+# ---------------------------------------------------------------------------
+
+
+async def _company_gl_row(session, kantor: str):
+    skg = await get_table("setup_kantor_gl")
+    ref = await get_table("setup_references")
+    gl = (await session.execute(
+        select(skg.c.gl_opening_balance).where(
+            skg.c.id_kantor == kantor).limit(1)
+    )).scalar()
+    ro = (await session.execute(
+        select(ref.c.acc_opening_balance).where(
+            ref.c.id_kantor == kantor).limit(1)
+    )).scalar()
+    return str(gl or "").strip(), str(ro or "").strip()
+
+
+@router.get("/setup/company-gl")
+async def company_gl_get(
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Akun saldo-awal efektif kantor: setup_kantor_gl.gl_opening_balance >
+    setup_references.acc_opening_balance > default demo (3101)."""
+    from ..core.opening import DEFAULT_CONTRA_ACCOUNT
+    kantor, _ = ctx(user)
+    gl, ref = await _company_gl_row(session, kantor)
+    effective = gl or ref or DEFAULT_CONTRA_ACCOUNT
+    sg = await get_table("setup_gl_master")
+    name = await session.scalar(
+        select(sg.c.account_name).where(
+            sg.c.id_kantor == kantor, sg.c.account_no == effective)
+    )
+    return {"gl_opening_balance": gl or None,
+            "acc_opening_balance_ref": ref or None,
+            "effective": effective, "effective_name": name,
+            "default": DEFAULT_CONTRA_ACCOUNT}
+
+
+@router.put("/setup/company-gl")
+async def company_gl_put(
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Set kantor default KREDIT untuk jurnal saldo awal item. Kosong =
+    hapus preferensi (jatuh ke setup_references/demo)."""
+    from ..core.opening import _gl_leaf
+    kantor, cabang = ctx(user)
+    acc = str(body.get("gl_opening_balance") or "").strip() or None
+    skg = await get_table("setup_kantor_gl")
+    row = (await session.execute(
+        select(skg).where(skg.c.id_kantor == kantor).limit(1)
+    )).first()
+    if acc:
+        await _gl_leaf(session, kantor, acc)  # must be an existing posting leaf
+        if row is None:
+            await session.execute(insert(skg).values(
+                id_kantor=kantor, id_cabang=cabang, gl_opening_balance=acc)
+            )
+        else:
+            await session.execute(update(skg).where(
+                skg.c.id_kantor == kantor, skg.c.id_cabang == row._mapping.id_cabang
+            ).values(gl_opening_balance=acc))
+    elif row is not None:
+        await session.execute(update(skg).where(
+            skg.c.id_kantor == kantor, skg.c.id_cabang == row._mapping.id_cabang
+        ).values(gl_opening_balance=None))
+    await commit_or_400(session)
+    return envelope(message="Akun saldo awal kantor disimpan.", id_register=kantor)
 
 
 # ref_valuta / ref_negara / ref_dati2 are standalone legacy lookup tables (NOT
