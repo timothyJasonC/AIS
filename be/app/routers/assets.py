@@ -41,6 +41,7 @@ from openpyxl import Workbook
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.accounts import AccountCtx
 from ..core.db import get_session
 from ..core.metadata import get_table
 from ..core.posting import post_pairs, void_legs
@@ -63,10 +64,10 @@ from .io import _resp, _sheet, _short_err
 
 router = APIRouter()
 
-GAIN_ACC_DEFAULT = "4102"   # Pendapatan Lain-lain
-LOSS_ACC_DEFAULT = "6102"   # Beban Operasional Lain-lain
-EXPENSE_ACC_DEFAULT = "6103"  # Beban Penyusutan
-ACCUM_ACC_DEFAULT = "1202"  # Akumulasi Penyusutan
+# Fallback akun susut/disposisi kini hidup di core/accounts.FIELDS (tier
+# "default demo"): depreciation_expense 6103, accumulated_depreciation 1202,
+# realized_gain_or_loss (laba disposisi) 4102, unrealized_gain_or_loss (rugi
+# disposisi) 6102 — bisa digeser dari Setup > Akun Default / akun per aset.
 
 FA_COLS = (
     "id_fixed_assets", "inventory_number", "inventory_name", "master_acc",
@@ -183,6 +184,9 @@ async def _preview_rows(session, kantor: str, cabang: str, month: str,
             ).group_by(mt.c.no_dokumen)
         )
         done = {str(r._mapping.no_dokumen) for r in res}
+    # fallback akun susut: aset > akun default global (Setup>Akun Default) >
+    # demo COA. Divalidasi leaf di sini biar preview gak nampilin akun mati.
+    acc_ctx = await AccountCtx.load(session, kantor)
     rows: list[dict] = []
     for a in assets:
         life = int(a.get("useful_life") or 0)
@@ -213,8 +217,10 @@ async def _preview_rows(session, kantor: str, cabang: str, month: str,
             "nbv": round(acq - accumulated, 2),
             "nbv_after": round(acq - accumulated - amount, 2),
             "fully_this_month": amount >= remaining - 0.005,
-            "expense_acc": str(a.get("depreciation_expense_acc") or "").strip() or EXPENSE_ACC_DEFAULT,
-            "accum_acc": str(a.get("accumulated_depreciation_acc") or "").strip() or ACCUM_ACC_DEFAULT,
+            "expense_acc": str(a.get("depreciation_expense_acc") or "").strip()
+                           or acc_ctx.resolve("depreciation_expense"),
+            "accum_acc": str(a.get("accumulated_depreciation_acc") or "").strip()
+                         or acc_ctx.resolve("accumulated_depreciation"),
         })
     return rows
 # ----------------------------------------------------------------------- list/detail
@@ -384,9 +390,12 @@ async def asset_create(
         raise ApiLogicError("masa manfaat (useful_life) minimal 1 bulan")
 
     accounts = await _coa(session, kantor)
+    acc_ctx = await AccountCtx.load(session, kantor)
     master_acc = str(body.get("master_acc") or "").strip()
-    accum_acc = str(body.get("accumulated_depreciation_acc") or "").strip() or ACCUM_ACC_DEFAULT
-    expense_acc = str(body.get("depreciation_expense_acc") or "").strip() or EXPENSE_ACC_DEFAULT
+    accum_acc = str(body.get("accumulated_depreciation_acc") or "").strip() \
+        or acc_ctx.resolve("accumulated_depreciation")
+    expense_acc = str(body.get("depreciation_expense_acc") or "").strip() \
+        or acc_ctx.resolve("depreciation_expense")
     for acc, label in ((master_acc, "akun aset tetap"),
                        (accum_acc, "akun akumulasi penyusutan"),
                        (expense_acc, "akun beban penyusutan")):
@@ -613,6 +622,10 @@ async def asset_import(
                             f"{len(imp_rows)})")
 
     accounts = await _coa(session, kantor)
+    # default akun susut utk baris import tanpa akun = akun default global
+    _imp_acc = await AccountCtx.load(session, kantor)
+    accum_default = _imp_acc.resolve("accumulated_depreciation")
+    expense_default = _imp_acc.resolve("depreciation_expense")
     types, fiscals, deps = await _imp_setups(session, kantor)
     fa = await get_table("fixed_assets")
     inserted, errors = 0, []
@@ -664,8 +677,8 @@ async def asset_import(
             errs.append("masa manfaat (useful_life) minimal 1 bulan")
 
         master_acc = str(vals.get("master_acc") or "").strip()
-        accum_acc = str(vals.get("accumulated_depreciation_acc") or "").strip() or ACCUM_ACC_DEFAULT
-        expense_acc = str(vals.get("depreciation_expense_acc") or "").strip() or EXPENSE_ACC_DEFAULT
+        accum_acc = str(vals.get("accumulated_depreciation_acc") or "").strip() or accum_default
+        expense_acc = str(vals.get("depreciation_expense_acc") or "").strip() or expense_default
         if not master_acc:
             errs.append("akun aset tetap (master_acc) wajib diisi")
         for acc, label in ((master_acc, "akun aset tetap"),
@@ -1001,8 +1014,10 @@ async def asset_dispose(
         raise ApiLogicError("harga jual (price) tidak boleh negatif")
 
     accounts = await _coa(session, kantor)
+    acc_ctx = await AccountCtx.load(session, kantor)
     master = str(asset.get("master_acc") or "").strip()
-    accum_acc = str(asset.get("accumulated_depreciation_acc") or "").strip() or ACCUM_ACC_DEFAULT
+    accum_acc = str(asset.get("accumulated_depreciation_acc") or "").strip() \
+        or acc_ctx.resolve("accumulated_depreciation")
     cash = str(body.get("cash_account") or "").strip() or "1101"
     _check_acc(accounts, master, "akun aset tetap")
     _check_acc(accounts, accum_acc, "akun akumulasi penyusutan")
@@ -1015,10 +1030,12 @@ async def asset_dispose(
     if gain == 0:
         gain_acc = ""
     elif gain > 0:
-        gain_acc = str(body.get("gain_account") or "").strip() or GAIN_ACC_DEFAULT
+        gain_acc = str(body.get("gain_account") or "").strip() \
+            or acc_ctx.resolve("realized_gain_or_loss")
         _check_acc(accounts, gain_acc, "akun pendapatan lain-lain (laba disposisi)")
     else:
-        gain_acc = str(body.get("loss_account") or "").strip() or LOSS_ACC_DEFAULT
+        gain_acc = str(body.get("loss_account") or "").strip() \
+            or acc_ctx.resolve("unrealized_gain_or_loss")
         _check_acc(accounts, gain_acc, "akun beban lain-lain (rugi disposisi)")
     for a, b, lbl in ((master, accum_acc, "master/akumulasi"), (master, cash, "master/kas"),
                       (accum_acc, cash, "akumulasi/kas")):

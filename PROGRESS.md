@@ -1,12 +1,19 @@
 # PROGRESS — MEDIAN ERP Remake
 
-> Status terakhir: 2026-12-04 sesi 28 (lihat blok sesi 28: **Jurnal Saldo Awal
-> Item** — port fitur "jurnal umum dari item" app lama: otorisasi item mem-post
-> jurnal OB (Dr akun persediaan item / Kr akun saldo awal kantor) lewat
-> core/opening.py + hook after_authorize di masters, batal-otorisasi mem-void;
-> GET/PUT /items/{id}/gl-account + /setup/company-gl; kartu FE di record item &
-> Setup>Journals; script backfill post_item_openings. Flow lama diverifikasi
-> live di container MariaDB temp (tmp-legacy-db/)).
+> Status terakhir: 2026-12-09 sesi 29 (lihat blok sesi 29: **Akun Default ala
+> Odoo + pilahan akun default JURNAL vs BIASA** — halaman baru Setup>Akun
+> Default (section Company/Taxation/Currency/Fixed Assets/Project/Item Default
+> Account, storage setup_references per kantor; GET/PUT /setup/accounts) +
+> akun default debit/kredit PER JURNAL (setup_journal.acc_debit/acc_credit,
+> diedit di form Setup>Journals); mesin posting (invoice JINV/PINV, payment
+> JPAY, penyusutan/disposisi DEPR/DSP, closing JCL) tak lagi hardcode —
+> rantai resolusi core/accounts.py: dokumen > jurnal > global > fallback demo.
+> Diverifikasi live end-to-end di dev stack).
+> Sebelumnya 2026-12-04 sesi 28 (Jurnal Saldo Awal Item — port "jurnal umum
+> dari item" app lama: core/opening.py + hook after_authorize, GET/PUT
+> /items/{id}/gl-account + /setup/company-gl, script backfill
+> post_item_openings; flow lama diverifikasi live di MariaDB temp
+> tmp-legacy-db/)).
 > Sebelumnya 2026-12-02 sesi 27 (lihat blok sesi 27: **jurnal ala Odoo** —
 > master setup_journal + mapping default per kode_transaksi + journal_code di
 > master_transaksi, dropdown jurnal di form dokumen, filter journal di semua
@@ -31,7 +38,134 @@
 > parameter sistem, reverse jurnal, batch aset).
 > Legenda: [x] selesai & teruji, [~] sebagian, [ ] belum.
 
-## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-12-04 sesi 28
+## ⚠️ TITIK RESUME (baca ini duluan) — update 2026-12-09 sesi 29
+
+**AKUN DEFAULT ALA ODOO — pilahan "akun default JURNAL" vs "akun default
+BIASA" (request user, 4 screenshot halaman Accounting Settings app lama).**
+
+1. **Storage & rantai resolusi** — `be/app/core/accounts.py` (BARU, satu-satunya
+   tempat daftar field): `FIELDS` (key → kolom setup_references + fallback demo +
+   label), `GROUPS` (section Company/Taxation/Currency/Fixed Assets/Project/
+   Item Default Account — FE render generic, nambah field = nambah di BE doang),
+   class `AccountCtx` (satu fetch refs+COA+jurnal per posting). Rantai:
+   **eksplisit dokumen > akun default JURNAL (setup_journal.acc_debit/acc_credit,
+   sisi D/K) > akun default GLOBAL (setup_references) > fallback demo COA** —
+   kode configured wajib leaf aktif, kalau tidak posting 400 dengan pesan jelas.
+2. **Schema** (idempoten, dua tempat): `db/pg/schema.sql` ALTER
+   setup_journal acc_debit/acc_credit + setup_references acc_tax_output/input
+   (+_name) — PPN dulu hardcoded 2102; catch-up ALTER volume lama di
+   seed.py blok migrasi journal (~line 180).
+3. **Wiring posting** (konstanta hardcode DIHAPUS):
+   - doc_crud.py `_invoice_legs(h, acc)` — JINV: Piutang=jurnal D / Penjualan=
+     jurnal K / PPN=refs / HPP+Persediaan=refs; PINV simetris (Persediaan D /
+     Hutang K). ctx jurnal = resolve_journal(kode, pilihan dokumen).
+   - payments.py JPAY: kas = id_reference_form > jurnal D (terima) / K (bayar) >
+     tipe 1102/1101; lawan Piutang/Hutang = resolve global.
+   - assets.py DEPR/DSP + create/import aset: expense/accum/gain/loss lewat
+     resolve (aset masih bisa override per baris).
+   - trial_balance.py JCL: retained = form > refs > 3102.
+   - opening.py OB tidak diubah (rantainya item > refs > default SUDAH sesuai).
+4. **API**: `GET/PUT /setup/accounts` (routers/setup.py; read_all/save_all —
+   save_all menormalkan *_name, insert row refs per kantor, PUT {values:{key:
+   code}} key tak dikenal diabaikan, kosong = hapus). Journals: list_cols +
+   acc_debit/acc_credit, `register_setup(pre_save=)` baru (validasi GL leaf
+   saat create+update; ""→NULL).
+5. **FE**: halaman baru `fe/app/(app)/setup/accounts/page.tsx` (section generic
+   dr payload + SearchSelect leaf-only + kolom nama akun + chip "bisa per
+   jurnal"); hub Setup item "Akun Default" (Coins); Journals: form field
+   AccDebit/AccCredit (optionsFrom gl-accounts field2=All) + kolom D/K grid.
+   tsc clean, image fe rebuilt + container baru (route /setup/accounts 200,
+   chunk berisi string baru — diverifikasi).
+6. **Diverifikasi LIVE (dev stack docker, kantor 02040001)**: GET/PUT refs OK;
+   header-induk 2100 ditolak 400 (refs & journals); payment vendor 50rb ke PI
+   00004 dgn payable configured 2102 → leg JPAY Dr 2102 / Cr 1101 jurnal
+   PEMBAYARAN (bukan fallback 2101) ✓. Cleanup test done: payment un-authorize +
+   delete (draft ghost 00004 di-soft-delete via SQL karena gate periode Nov),
+   semua nilai test di setup_references & journals di-restore NULL/empty.
+7. **Belum/roadmap**: field refs yang belum ada mesin konsumennya (advance
+   purchase/sales, sales discount, project, item discount/return/transit/
+   expense/unbilled/admin — ke-save doang); akun per-LINE invoice (per item
+   dari item_gl_account) — invoice masih agregat header; GL dokumen inventory
+   (gap lama sesi 23) belum nyambung ke halaman ini.
+   **UPDATE 2026-12-09 (recheck+test sesi 29, live dev stack)**: rantai
+   jurnal>global>fallback+stale-code 400 diverifikasi ulang end-to-end via
+   PINV 00007 (dibuat→posted→tiers dicek satu-satu→dibersihkan, cleanup OK;
+   bonus: sisa drift cleanup lama PI 00004 total_paid=50rb tanpa alokasi
+   di-restore NULL — bukan bug kode, jalur API sudah benar). Audit per-key:
+   **13 key BERKONSUMEN** (receivable, payable, item_sales, item_inventory,
+   item_cogs, vat_output/input, retained_earning, opening_balance,
+   accumulated_depreciation, depreciation_expense, realized/unrealized) vs
+   **23 key KE-SAVE DOANG** — semua ditandai komentar `[BELUM ADA KONSUMEN]`
+   di core/accounts.py FIELDS (grep-able, JANGAN DIHAPUS — fondasi next dev;
+   wired key pakai komentar call-site). Temuan spesifik: `fixed_assets` ikut
+   daftar ke-save — form aset minta master_acc manual, belum fallback ke refs
+   (quick win: resolve("fixed_assets") sbg default master_acc create/import);
+   return sales/purchase = reverse jurnal, jadi akun kontra legacy-nya tak
+   dipakai.
+   **FULL LIVE TEST 13 KEY WIRED (2026-12-09 sesi test, semua diverifikasi
+   end-to-end lalu dibersihkan total — GL test aktif 0, refs NULL, jurnal
+   NULL, dokumen/aset/item test dihapus):** JINV (Dr/Kr Piutang+Penjualan
+   tier global≠fallback, override jurnal menang di sisi Piutang/Penjualan
+   saja — PPN/HPP tetap global sesuai desain; item_cogs+item_inventory HPP
+   ✓), PINV (3 tier payable/inventory + vat_input: PPN Dr akun refs
+   ✓), JPAY (B1 explicit kas id_reference_form > jurnal ✓, B2 kas NULL →
+   sisi jurnal D kepakai ✓, lawan Piutang fallback ✓), DEPR (Dr/Cr dari
+   refs default yang ke-bake di baris aset saat create: 5101/6102 ✓), FAS
+   (Dr master_acc eksplisit / Cr sumber ✓ — `fixed_assets` refs PROVEN
+   unused: create tanpa master_acc error walau refs diisi), DSP rugi→
+   unrealized refs (6103) & laba→realized refs (4101) ✓, OB item saldo awal
+   (Dr 1104 / Cr opening_balance refs 4102 ✓, un-otorisasi me-void), JCL
+   (retained refs 3101 dipakai, BUKAN fallback 3102 ✓; retained diisi akun
+   P&L -> ditolak "akun debit/kredit harus berbeda" — validasi jalan;
+   unpost membatalkan 5 kaki ✓).
+   **2 TEMUAN BARU (belum diperbaiki):** (a) `payments_create/update` selalu
+   mengisi id_reference_form = cash_account or CASH_DEFAULT(1101) → tier
+   "akun default jurnal kas" & tier tipe-BANK(1102) TIDAK PERNAH kepakai
+   lewat API normal (authorize chain benar, create-nya yang menimbun);
+   (b) `transaction_type` string non-numerik ("sales") → ValueError uncaught
+   = HTTP 500, harusnya ApiLogicError 400 (`_as_tt` payments.py:295).
+   **KAKI DISKON JINV DIWIRE (2026-12-09, request user):** riset dump legacy
+   membuktikan SP `transaksi_sales_invoice_create` MEMANG posting kaki diskon
+   (baris: Dr acc_item_discount [item_gl_account > setup_references] / Cr
+   Piutang; header: Dr acc_sales_discount / Cr Piutang; penjualan di-post
+   GROSS), sedangkan `transaksi_purchase_invoice_create` HANYA prorate diskon
+   ke nilai persediaan (PricePerItem = Total×tp/Subtotal/qty) —
+   AccItemDiscount cuma divalidasi SP, tak pernah jadi kaki. Port:
+   `doc_crud._invoice_disc_lines` (nominal = detail.discount_decimal — FE
+   sudah menyimpan nominal hasil %; resolve override-item > global, merge per
+   akun, non-leaf -> 400) + `_invoice_legs(h, acc, line_discs)` (gross-up
+   Penjualan + kaki Dr Diskon/Cr Piutang; AR & revenue net tetap sama
+   dengan perilaku lama). **Opt-in per bucket**: akun kosong = kaki dilipat
+   — diverifikasi live 3 skenario (akun global ✓, override item ✓, semua
+   kosong = net persis perilaku lama ✓) + guard non-leaf 400 ✓, cleanup ✓,
+   Piutang net = grand_total. `sales_discount`+`item_discount` keluar dari
+   UNWIRED_KEYS (kini 21 non-consumer / 15 wired). PINV sengaja TANPA kaki
+   diskon (parity legacy). FE: fold + chip sudah ada; teks keterangan
+   kolom-3 utk field ber-fallback-kosong akhirnya DIHAPUS (kolom diam saja,
+   user minta) — rebuild chunk page-863dc476. Gap baru dicatat: UI
+   Item›GL-Account masih cuma expose akun persediaan — override diskon per
+   item sudah dibaca engine tapi belum bisa diisi dari form.
+   **PERIODE TERBUKA via UI (2026-12-09, request user setelah kejeblok gate):**
+   GET/PUT `/setup/period` (routers/setup.py) baca-tulis `system_date` EOM per
+   kantor — sebelumnya cuma bisa via SQL. Aturan: window SELALU bulan penuh
+   (tanggal di-clamp otomatis: awal→tgl 1, akhir→akhir bulan), tolak terbalik/
+   garbage (400 pesan jelas), dan guard: membuka kembali periode MELEWATI
+   tahun yang jurnal JCL-nya masih aktif ditolak ("unpost closing dulu") —
+   diverifikasi live (post closing → blokir → unpost → lolos). Card FE di
+   Setup›Perusahaan (page.tsx companies): dua date-input + tombol ‹ › geser
+   sebulan + Simpan; tsc clean, image rebuilt (chunk page-44a88028e2ae399a
+   terverifikasi). Catatan: tutup-bulan penuh (validasi + JCL + geser EOM
+   sekali klik) belum — masih dua langkah manual, kandidat fitur berikutnya.
+   FE fold sudah DIIMPLEMENTASI (2026-12-09): `UNWIRED_KEYS` di
+   core/accounts.py diekspos GET /setup/accounts sbg `unwired_keys` (23);
+   page.tsx menggulung field unwired-yang-kosong per section (tombol "＋
+   tampilkan … field yang belum dipakai mesin posting"), yang sudah terisi
+   tetap tampil + chip amber "belum aktif" — tidak ada yang dihapus, save
+   tetap utuh. Default tampil: 13 dari 36. Sinkronisasi: kalau sebuah key
+   di-wire, HAPUS dari UNWIRED_KEYS (komentar sudah menandai). TSC clean,
+   image fe rebuilt, diverifikasi live (route 200 + chunk ber-string baru).
+
+## ⚠️ Riwayat TITIK RESUME — update 2026-12-04 sesi 28
 
 **JURNAL SALDO AWAL ITEM (fitur lama "jurnal umum di item" yang kelupaan diport;
 user minta implement). Flow lama DIVERIFIKASI LIVE: dump schema-only

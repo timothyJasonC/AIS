@@ -5,6 +5,11 @@
 // + GET/PUT /setup/journal-defaults di routers/setup.py).
 // Mapping menentukan jurnal yang dipakai posting otomatis kalau dokumen TIDAK
 // memilih jurnal sendiri di form-nya; mapping kosong = GENERAL.
+// Sejak 2026-12-09 form Journal juga punya "Akun Default Debit/Kredit" per
+// jurnal (setup_journal.acc_debit/acc_credit) — bagian PERTAMA dari pemilahan
+// ala Odoo; akun default GLOBAL (Company/Taxation/Currency/FixedAssets/
+// Project/Item) ada di halaman terpisah Setup > Akun Default (/setup/accounts,
+// BE GET/PUT /setup/accounts → core/accounts.py).
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -236,12 +241,25 @@ export default function JournalsSetupPage() {
           { key: "journal_code", label: "Kode", className: "font-mono" },
           { key: "journal_name", label: "Nama Jurnal" },
           { key: "journal_type", label: "Tipe" },
+          { key: "acc_debit", label: "Akun D", className: "font-mono" },
+          { key: "acc_credit", label: "Akun K", className: "font-mono" },
           { key: "deskripsi", label: "Deskripsi" },
         ]}
         formFields={[
           { key: "JournalCode", label: "Kode Jurnal", required: true, half: true },
           { key: "JournalName", label: "Nama Jurnal", required: true, half: true },
           { key: "JournalType", label: "Tipe (sale/purchase/cash/general)", half: true },
+          // Akun default per JURNAL (ala Odoo: jurnal = "wajah" posting-nya).
+          // Rantai posting: dokumen > jurnal ini > Setup>Akun Default > demo.
+          // Kosong = jatuh ke akun default global / fallback demo.
+          {
+            key: "AccDebit", label: "Akun Default Debit", type: "select", half: true,
+            optionsFrom: { path: "/setup/gl-accounts", value: "account_no", label: "account_name", query: { field2: "All" } },
+          },
+          {
+            key: "AccCredit", label: "Akun Default Kredit", type: "select", half: true,
+            optionsFrom: { path: "/setup/gl-accounts", value: "account_no", label: "account_name", query: { field2: "All" } },
+          },
           { key: "Deskripsi", label: "Deskripsi", type: "textarea" },
         ]}
       />

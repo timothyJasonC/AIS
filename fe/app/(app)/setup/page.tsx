@@ -12,7 +12,7 @@ import {
   Building2, Warehouse, Network, Briefcase, BookOpen, Landmark, Wrench,
   Layers, Percent, CalendarClock, Ruler, Tags, MapPin, IdCard, UserRoundCog,
   PiggyBank, Wallet, CalendarOff, ListTree, Gauge, UserCog, SlidersHorizontal,
-  Package, ChevronRight,
+  Package, ChevronRight, Coins,
 } from "lucide-react";
 import { isAdmin, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
 
@@ -44,6 +44,7 @@ const GROUPS: SetupGroup[] = [
       { href: "/setup/bank-accounts", label: "Bank Account", icon: Landmark, mod: "masters" },
       { href: "/setup/analytic", label: "Analytic Account", icon: Briefcase, mod: "setup" },
       { href: "/setup/journals", label: "Journals", icon: Landmark, mod: "setup" },
+      { href: "/setup/accounts", label: "Akun Default", icon: Coins, mod: "setup" },
       { href: "/setup/fiscal-types", label: "Fiscal Type", icon: Layers, mod: "setup" },
       { href: "/setup/taxes", label: "Tax", icon: Percent, mod: "setup" },
       { href: "/setup/budget", label: "Budget Department", icon: PiggyBank, mod: "setup" },

@@ -8,7 +8,7 @@
 // tanggal boleh di luar jendela periode berjalan.
 
 import { Download, FileUp, NotebookPen, Plus, RotateCcw, Search, Undo2, Wand2, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, apiBlob, saveBlob } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
@@ -726,57 +726,67 @@ function EntryDetail({
             </p>
           )}
 
-          {/* Layout T-account ala Odoo: satu baris per AKUN — jumlah masuk kolom
-              Debit (kiri) atau Kredit (kanan). Baris pasangan master_transaksi
-              (acc_debit + acc_credit + nominal) dipecah dua: baris debit lalu
-              baris kredit yang di-indent. */}
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200">
-                <th className="py-2 pr-2">#</th>
-                <th className="py-2 pr-2">Akun</th>
-                <th className="py-2 pr-2">Keterangan</th>
-                <th className="py-2 pr-2 text-right w-36">Debit</th>
-                <th className="py-2 text-right w-36">Kredit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entry.lines.map((l: any) => {
-                const amt = Number(l.nominal) || 0;
-                return (
-                  <Fragment key={l.reg_no}>
-                    <tr className="border-b border-slate-100">
-                      <td className="py-2 pr-2 text-slate-400 align-top">{l.reg_no}</td>
+          {/* Tampilan jurnal = NET PER AKUN (konvensi buku besar / Odoo): baris
+              pasangan master_transaksi (acc_debit + acc_credit + nominal)
+              diagregasi — satu akun satu baris, debit duluan baru kredit.
+              Simpenan tetap per pasangan (fondasi void/reverse); hanya
+              tampilannya yang digabung, biar Piutang yang muncul di 4 kaki
+              nggak dibaca sebagai 4 baris terpisah. */}
+          {(() => {
+            const byAcc = new Map<string, { code: string; name: string; net: number; ket: string[] }>();
+            for (const l of entry.lines) {
+              const amt = Number(l.nominal) || 0;
+              for (const [codeRaw, name, delta] of [
+                [l.acc_debit, l.acc_debit_name, amt],
+                [l.acc_credit, l.acc_credit_name, -amt],
+              ] as [any, any, number][]) {
+                const code = String(formatCell(codeRaw)).trim();
+                if (!code || code === "-") continue;
+                const cur = byAcc.get(code) ?? { code, name: String(name || ""), net: 0, ket: [] };
+                cur.net = Math.round((cur.net + delta) * 100) / 100;
+                const k = String(l.keterangan || "").trim();
+                if (k && !cur.ket.includes(k)) cur.ket.push(k);
+                byAcc.set(code, cur);
+              }
+            }
+            const rows = [...byAcc.values()].filter((r) => Math.abs(r.net) >= 0.005);
+            const ordered = [...rows.filter((r) => r.net > 0), ...rows.filter((r) => r.net < 0)];
+            const totDr = Math.round(ordered.reduce((s, r) => s + (r.net > 0 ? r.net : 0), 0) * 100) / 100;
+            return (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-200">
+                    <th className="py-2 pr-2">#</th>
+                    <th className="py-2 pr-2">Akun</th>
+                    <th className="py-2 pr-2">Keterangan</th>
+                    <th className="py-2 pr-2 text-right w-36">Debit</th>
+                    <th className="py-2 text-right w-36">Kredit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ordered.map((r, i) => (
+                    <tr key={r.code} className="border-b border-slate-100">
+                      <td className="py-2 pr-2 text-slate-400">{i + 1}</td>
                       <td className="py-2 pr-2">
-                        <span className="font-mono">{formatCell(l.acc_debit)}</span>
-                        <div className="text-xs text-slate-500">{formatCell(l.acc_debit_name)}</div>
+                        <span className="font-mono">{r.code}</span>
+                        <div className="text-xs text-slate-500">{r.name || "—"}</div>
                       </td>
-                      <td className="py-2 pr-2 align-top">{formatCell(l.keterangan)}</td>
-                      <td className="py-2 pr-2 text-right font-medium">{rp(amt)}</td>
-                      <td className="py-2" />
+                      <td className="py-2 pr-2">{r.ket.join(", ") || "—"}</td>
+                      <td className="py-2 pr-2 text-right font-medium">{r.net > 0 ? rp(r.net) : ""}</td>
+                      <td className="py-2 text-right font-medium">{r.net < 0 ? rp(-r.net) : ""}</td>
                     </tr>
-                    <tr className="border-b border-slate-100">
-                      <td className="py-2 pr-2" />
-                      <td className="py-2 pr-2 pl-6">
-                        <span className="font-mono">{formatCell(l.acc_credit)}</span>
-                        <div className="text-xs text-slate-500">{formatCell(l.acc_credit_name)}</div>
-                      </td>
-                      <td className="py-2 pr-2" />
-                      <td className="py-2 pr-2" />
-                      <td className="py-2 text-right font-medium">{rp(amt)}</td>
-                    </tr>
-                  </Fragment>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-slate-200 font-semibold text-slate-700">
-                <td colSpan={3} className="py-2.5">Total</td>
-                <td className="py-2.5 text-right">{rp(entry.total)}</td>
-                <td className="py-2.5 text-right">{rp(entry.total)}</td>
-              </tr>
-            </tfoot>
-          </table>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-semibold text-slate-700">
+                    <td colSpan={3} className="py-2.5">Total</td>
+                    <td className="py-2.5 text-right">{rp(totDr)}</td>
+                    <td className="py-2.5 text-right">{rp(totDr)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            );
+          })()}
 
           <div className="flex justify-end gap-2 mt-4">
             {canW && entry.header.can_reverse && (

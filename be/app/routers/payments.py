@@ -40,9 +40,10 @@ from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.accounts import AccountCtx
 from ..core.db import get_session
 from ..core.metadata import get_table
-from ..core.posting import post_pairs, void_legs
+from ..core.posting import post_pairs, resolve_journal, void_legs
 from ..core.security import get_current_user
 from ..core.service import (
     ApiLogicError,
@@ -552,15 +553,22 @@ async def payments_authorize(
                 raise ApiLogicError(
                     f"invoice {iid}: sisa tinggal {_rp(rem)} — alokasi {_rp(amt)} tidak muat")
 
+    # Akun (Odoo-style, 2026-12-09): kas/bank = pilihan dokumen > sisi jurnal
+    # pembayaran (Setup>Journals: D utk terima, K utk bayar) > tipe (TRANSFER->
+    # 1102, else 1101). Lawan (piutang/hutang) = Setup>Akun Default > demo COA.
+    jctx = await AccountCtx.load(
+        session, kantor,
+        await resolve_journal(session, kantor, "JPAY",
+                              str(getattr(row, "journal_code", "") or "") or None))
     cash = str(row.id_reference_form or "").strip()
+    if not cash:
+        cash = jctx.journal_debit if tt == 1 else jctx.journal_credit
     if not cash:
         cash = BANK_DEFAULT if str(row.payment_type or "").upper() in ("BANK", "TRANSFER", "TRF", "GIRO") else CASH_DEFAULT
     accounts = await _gl_leaves(session, kantor)
     if cash not in accounts:
         raise ApiLogicError(f"akun kas {cash} tidak dikenal / bukan akun rincian untuk kantor ini")
-    counter = AR_ACCOUNT if tt == 1 else AP_ACCOUNT
-    if counter not in accounts:
-        raise ApiLogicError(f"akun {counter} tidak dikenal untuk kantor ini (COA demo wajib ada)")
+    counter = jctx.resolve("receivable" if tt == 1 else "payable")
 
     await set_authorized(session, "advance_payment", "id_advance_payment", pid, user, status,
                          date_field="advance_payment_date",

@@ -36,6 +36,7 @@ from openpyxl import Workbook
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.accounts import AccountCtx
 from ..core.company import company_name
 from ..core.db import get_session
 from ..core.metadata import get_table
@@ -398,7 +399,12 @@ async def closing_post(
 ):
     kantor, cabang = ctx(user)
     year = _parse_year(body.get("year"))
-    retained_acc = str(body.get("retained_acc") or "3102").strip()
+    # akun Laba Ditahan: pilihan di form > akun default global
+    # (Setup>Akun Default, retained_earning) > fallback demo 3102
+    # (di dalam resolve()).
+    jctx = await AccountCtx.load(session, kantor)
+    retained_acc = str(body.get("retained_acc") or "").strip() or \
+        jctx.resolve("retained_earning")
 
     if await _active_closing_legs(session, kantor, year):
         raise ApiLogicError(

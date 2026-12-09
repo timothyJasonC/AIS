@@ -8,10 +8,10 @@
 // id_cabang survives as a legacy creating-branch tag on old rows.
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Plus, Repeat } from "lucide-react";
+import { Building2, CalendarDays, Plus, Repeat } from "lucide-react";
 import { api, getUser } from "@/lib/api";
 import { switchCompany, type CompanyRow } from "@/lib/company";
-import { Badge, Button, Dialog, Field, Input } from "@/components/ui";
+import { Badge, Button, DatePicker, Dialog, Field, Input } from "@/components/ui";
 
 export default function CompaniesPage() {
   const user = getUser();
@@ -21,6 +21,21 @@ export default function CompaniesPage() {
   const [error, setError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [busy, setBusy] = useState("");
+  // open accounting period (system_date EOM) — card di bawah header. BE clamp
+  // otomatis ke bulan penuh (tanggal 1 s/d akhir bulan).
+  const [period, setPeriod] = useState<{ date_01: string; date_02: string; days: number } | null>(null);
+  const [pform, setPform] = useState({ date_01: "", date_02: "" });
+  const [pBusy, setPBusy] = useState(false);
+
+  const loadPeriod = useCallback(async () => {
+    try {
+      const p = await api<{ date_01: string; date_02: string; days: number }>("/setup/period");
+      setPeriod(p);
+      setPform({ date_01: p.date_01, date_02: p.date_02 });
+    } catch (e: any) {
+      setError(e?.message ?? "Gagal memuat periode.");
+    }
+  }, []);
   const [form, setForm] = useState({
     nama_kantor: "", alamat: "", npwp: "", no_telp: "", email: "", kodepos: "",
   });
@@ -37,7 +52,24 @@ export default function CompaniesPage() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); loadPeriod(); }, [load, loadPeriod]);
+
+  const pDirty = !!period && (pform.date_01 !== period.date_01 || pform.date_02 !== period.date_02);
+
+  async function savePeriod() {
+    if (!pDirty || pBusy) return;
+    setPBusy(true);
+    setError("");
+    try {
+      const d = await api("/setup/period", { method: "PUT", body: pform });
+      setNotice(d.message ?? "Periode disimpan.");
+      await loadPeriod();
+    } catch (e: any) {
+      setError(e?.message ?? "Gagal menyimpan periode.");
+    } finally {
+      setPBusy(false);
+    }
+  }
 
   async function create() {
     if (!form.nama_kantor.trim() || busy) return;
@@ -92,6 +124,40 @@ export default function CompaniesPage() {
       {error && (
         <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
           {error}
+        </div>
+      )}
+
+      {period && (
+        <div className="mb-5 bg-white border border-slate-200 rounded shadow-sm px-5 py-4">
+          <div className="flex items-center gap-2 mb-1">
+            <CalendarDays size={16} className="text-brand-600" />
+            <h2 className="text-sm font-bold text-slate-800">Periode Akuntansi Terbuka</h2>
+          </div>
+          <p className="text-xs text-slate-500 mb-3">
+            Hanya dokumen bertanggal dalam rentang ini yang boleh dibuat / diubah /
+            diotorisasi. Tanggal otomatis diluruskan ke bulan penuh
+            (tanggal 1 s/d akhir bulan) saat disimpan.
+            {period.days ? ` Saat ini ${period.days} hari terbuka.` : ""}
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Dari">
+              <DatePicker value={pform.date_01} allowClear={false} placeholder="Awal periode"
+                onChange={(v) => setPform((p) => ({ ...p, date_01: v }))} className="min-w-40" />
+            </Field>
+            <Field label="Sampai">
+              <DatePicker value={pform.date_02} allowClear={false} placeholder="Akhir periode"
+                onChange={(v) => setPform((p) => ({ ...p, date_02: v }))} className="min-w-40" />
+            </Field>
+            <Button onClick={savePeriod} disabled={!pDirty || pBusy}>
+              {pBusy ? "Menyimpan…" : "Simpan Periode"}
+            </Button>
+            {pDirty && (
+              <button type="button" onClick={() => setPform({ date_01: period.date_01, date_02: period.date_02 })}
+                className="text-xs text-slate-500 hover:text-slate-700 underline decoration-dotted">
+                batalkan
+              </button>
+            )}
+          </div>
         </div>
       )}
 

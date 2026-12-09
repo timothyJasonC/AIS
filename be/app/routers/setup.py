@@ -17,6 +17,9 @@ Grid decoration aliases re-created from the legacy display SPs:
 Legacy quirk kept: /setup/terms has no DELETE (the setup_terms_delete SP never
 existed in this DB); rows are effectively removed by soft-deleting via SQL.
 """
+import calendar
+from datetime import date
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,11 +96,16 @@ def register_setup(
     list_cols: tuple[str, ...] = (),
     ref_code: str | None = None,
     id_width: int = 5,
+    pre_save=None,
 ):
     """`ref_code` mirrors the legacy *_create SP: when set, an empty id is
     allocated from the ref_sys counter (setup_kantor/CBG assigns the branch
     code itself — the old SP had no IDCabang param at all). `id_width` is the
-    counter's zero-pad width (6 for id_cabang, 5 for most legacy masters)."""
+    counter's zero-pad width (6 for id_cabang, 5 for most legacy masters).
+
+    `pre_save(values, kantor, session)` runs after mapping on BOTH create and
+    update — used by /setup/journals to reject akun default jurnal codes that
+    are not posting leaves (addition 2026-12-09)."""
     required = required if required is not None else (id_col,)
     @router.get(path)
     async def lst(
@@ -143,6 +151,8 @@ def register_setup(
         for f in required:
             if not str(values.get(f, "") or "").strip():
                 raise ApiLogicError(f"field '{f}' is required")
+        if pre_save:
+            await pre_save(values, kantor, session)
         await pre_create(table, values, kantor, session)
         await insert_row(session, table, values, user)
         await commit_or_400(session)
@@ -184,6 +194,8 @@ def register_setup(
                 ident, ident_col = reg_int, "reg_no"
         if not ident:
             raise ApiLogicError(f"field '{id_col}' is required")
+        if pre_save:
+            await pre_save(values, ctx(user)[0], session)
         await update_row(session, table, id_col, ident, values, user,
                          ident_col=ident_col)
         await commit_or_400(session)
@@ -357,11 +369,26 @@ register_setup("/setup/asset-types", "setup_fixed_asset_type", "id_asset_type", 
 # setup_journal_default ada di schema.sql & bootstrap seed.py). CRUD-nya
 # generik; di bawah ada editor mapping kode_transaksi -> jurnal default yang
 # dipakai core/posting.resolve_journal kalau dokumen tidak memilih sendiri.
+async def _validate_journal_accounts(values: dict, kantor: str, session) -> None:
+    """Akun default per jurnal (addition 2026-12-09): kalau diisi harus akun
+    rincian posting yang hidup — sama aturan yang dipakai setup_references /
+    item_gl_account (core/opening.py::_gl_leaf)."""
+    from ..core.opening import _gl_leaf
+    for col in ("acc_debit", "acc_credit"):
+        acc = str(values.get(col, "") or "").strip()
+        if acc:
+            await _gl_leaf(session, kantor, acc)
+        else:
+            values[col] = None  # kosong = simpan NULL, bukan "" (parity refs)
+
+
 register_setup("/setup/journals", "setup_journal", "journal_code",
                name_col="journal_name", kantor_only=True,
                required=("journal_code", "journal_name"),
                list_cols=("journal_code", "journal_name", "journal_type", "deskripsi",
-                          "status_aktif", "status_otorisasi"))
+                          "acc_debit", "acc_credit",
+                          "status_aktif", "status_otorisasi"),
+               pre_save=_validate_journal_accounts)
 
 # Kode GL posting yang dikenal app (konstanta ada di call-site: doc_crud
 # JINV/PINV, payments JPAY, assets FAS/DEPR/DSP, journal JU/OB, closing JCL —
@@ -515,6 +542,144 @@ async def company_gl_put(
         ).values(gl_opening_balance=None))
     await commit_or_400(session)
     return envelope(message="Akun saldo awal kantor disimpan.", id_register=kantor)
+
+
+# ---------------------------------------------------------------------------
+# "Akun Default" global (addition 2026-12-09) — halaman settings ala Odoo:
+# section Company / Taxation / Currency / Fixed Assets / Project / Item
+# Default Account disimpan per kantor di setup_references (tier GLOBAL dari
+# rantai resolusi core/accounts.py; akun "wajah jurnal" seperti Piutang/
+# Penjualan per jurnal diatur terpisah di form Journal, setup_journal.
+# acc_debit/acc_credit). read_all/save_all menegakkan leaf+exist.
+# ---------------------------------------------------------------------------
+
+@router.get("/setup/accounts")
+async def accounts_defaults_get(
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    from ..core.accounts import read_all
+    kantor, _ = ctx(user)
+    return await read_all(session, kantor)
+
+
+@router.put("/setup/accounts")
+async def accounts_defaults_put(
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    from ..core.accounts import save_all
+    kantor, _ = ctx(user)
+    values = body.get("values") if isinstance(body.get("values"), dict) else body
+    n = await save_all(session, kantor, values or {})
+    await commit_or_400(session)
+    return envelope(message="Akun default tersimpan.", id_register=kantor)
+
+
+# ---------------------------------------------------------------------------
+# Periode akuntansi terbuka (addition 2026-12-09) — jendela dokumen yang boleh
+# dibuat/diubah, disimpan di system_date baris 'EOM' per kantor
+# (core/service.period_window → check_period memblokir "date outside the open
+# accounting period"). Sebelum ada endpoint ini satu-satunya cara geser jendela
+# adalah SQL manual. Aturan: window SELALU sebulan penuh (mulai tanggal 1,
+# berakhir akhir bulan) — mengikuti konvensi legacy FOM..EOM, bukan tanggal bebas.
+# GET  /setup/period -> {date_01, date_02, days}
+# PUT  /setup/period {date_01, date_02}  (keduanya wajib; tanggal clamp ke 1..akhir bulan)
+# ---------------------------------------------------------------------------
+
+def _month_window(raw, *, end=False) -> date | None:
+    """Parse yyyy-mm-dd lalu paksa ke bulan penuh: awal=tanggal 1,
+    akhir=hari terakhir bulan itu. '' / None -> None."""
+    s = str(raw or "").strip()[:10]
+    if not s:
+        return None
+    try:
+        d = date.fromisoformat(s)
+    except ValueError:
+        raise ApiLogicError(f"tanggal '{raw}' tidak valid (pakai yyyy-mm-dd)")
+    if end:
+        return d.replace(day=calendar.monthrange(d.year, d.month)[1])
+    return d.replace(day=1)
+
+
+async def _period_row(session, kantor: str):
+    sd = await get_table("system_date")
+    return (await session.execute(
+        select(sd).where(sd.c.id_kantor == kantor, sd.c.id_date == "EOM")
+    )).first()
+
+
+@router.get("/setup/period")
+async def period_get(
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    kantor, _ = ctx(user)
+    row = await _period_row(session, kantor)
+    if row is None or row._mapping.date_01 is None or row._mapping.date_02 is None:
+        raise ApiLogicError("periode akuntansi belum dikonfigurasi untuk kantor ini")
+    lo, hi = row._mapping.date_01, row._mapping.date_02
+    return {"date_01": lo.isoformat(), "date_02": hi.isoformat(),
+            "days": (hi - lo).days + 1}
+
+
+@router.put("/setup/period")
+async def period_put(
+    body: dict = Body(...),
+    user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Geser jendela periode terbuka. Tanggal di-clamp ke bulan penuh (1 s/d
+    akhir bulan) sehingga user tak bisa salah isi tanggal tengah bulan.
+    Guard: window baru harus mengandung hari 'ini' tidak wajib — yang dilarang
+    window terbalik (date_01 > date_02) dan mundur melewati jurnal yang sudah
+    diposting (check_period menolak mutasi di luar window, tapi kita tak ingin
+    window dibuka lalu data lama ikut 'terbuka' secara tak sengaja di tengah
+    jalan). Validitas nomor: bulan harus >= bulan data terakhir? Tidak — legacy
+    mengizinkan; kita cuma jaga urutan + bulan penuh + tidak melewati tahun
+    closing (JCL) yang sudah diposting.
+    """
+    kantor, _ = ctx(user)
+    lo = _month_window(body.get("date_01"), end=False)
+    hi = _month_window(body.get("date_02"), end=True)
+    if lo is None or hi is None:
+        raise ApiLogicError("date_01 dan date_02 wajib diisi")
+    if lo > hi:
+        raise ApiLogicError(f"awal periode ({lo}) tidak boleh lewat akhir ({hi})")
+
+    # guard: jangan tutup/mundur melewati tahun yang sudah di-closing (JCL aktif)
+    row = await _period_row(session, kantor)
+    if row is not None:
+        cur_lo = row._mapping.date_01
+        # membuka kembali periode SEBELUM window lama yang berisi jurnal penutupan
+        # adalah red flag — tampilkan saja sebagai guard lunak: window baru tak boleh
+        # menyertakan tanggal di mana closing berjalan. (closing = kode JCL no_dok JCL-YYYY)
+        mt = await get_table("master_transaksi")
+        closed = (await session.execute(
+            select(func.distinct(func.extract("year", mt.c.tanggal_transaksi)))
+            .where(mt.c.id_kantor == kantor, mt.c.kode_transaksi == "JCL",
+                   mt.c.delete_date.is_(None))
+        )).scalars().all()
+        closed_years = {int(y) for y in closed if y}
+        # window tak boleh menyertakan tahun yang JCL-nya masih hidup
+        for yr in closed_years:
+            if lo.year <= yr <= hi.year and (cur_lo is None or lo < cur_lo):
+                raise ApiLogicError(
+                    f"tahun {yr} sudah ditutup (jurnal JCL aktif) — unpost closing "
+                    "di Laporan Neraca sebelum membuka periode ke/lewat tahun itu")
+
+    sd = await get_table("system_date")
+    if row is None:
+        await session.execute(insert(sd).values(
+            id_kantor=kantor, id_date="EOM", date_01=lo, date_02=hi))
+    else:
+        await session.execute(update(sd).where(
+            sd.c.id_kantor == kantor, sd.c.id_date == "EOM"
+        ).values(date_01=lo, date_02=hi))
+    await commit_or_400(session)
+    return envelope(message=f"Periode terbuka diubah ke {lo} s/d {hi}.",
+                    id_register=kantor)
 
 
 # ref_valuta / ref_negara / ref_dati2 are standalone legacy lookup tables (NOT

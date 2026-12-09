@@ -32,10 +32,11 @@ from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .accounts import AccountCtx
 from .db import get_session
 from .metadata import get_table
 from .params import map_payload
-from .posting import post_pairs, void_legs
+from .posting import post_pairs, resolve_journal, void_legs
 from .stock import STOCK_DOCS, post_document, unpost_document
 from .registry import register_io
 from .security import get_current_user
@@ -530,7 +531,17 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
                 ) or 0
                 if not posted:
                     h = row_to_json(dict(header._mapping))
-                    legs = _invoice_legs(h)
+                    # akun mengikuti JURNAL yang akan dipakai posting ini
+                    # (pilihan dokumen > mapping kode_transaksi) — Odoo-style
+                    jpick = h.get("journal_code") or None
+                    jctx = await AccountCtx.load(
+                        session, kantor,
+                        await resolve_journal(session, kantor, kode, jpick))
+                    line_discs = None
+                    if spec.invoice_type == 1:
+                        line_discs = await _invoice_disc_lines(
+                            session, kantor, row_id, jctx)
+                    legs = _invoice_legs(h, jctx, line_discs)
                     if legs:
                         await post_pairs(
                             session, user, tgl=h.get(spec.date_col), kode=kode, no_dok=row_id,
@@ -743,32 +754,122 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
 # Demo-COA leaf codes used by the auto invoice posting (v1 hardcode; per-
 # partner/per-item account mapping (customer_gl_account / item_gl_account) is
 # a future refinement). Mirrors the JINV/PINV demo journals exactly.
-INV_PIUTANG, INV_PENDAPATAN, INV_PPN = "1103", "4101", "2102"
-INV_HPP, INV_PERSEDIAAN = "5101", "1104"
-PUR_PERSEDIAAN, PUR_HUTANG = "1104", "2101"
+# Demo-COA fallbacks (Piutang 1103 / Penjualan 4101 / PPN 2102 / HPP 5101 /
+# Persediaan 1104 / Hutang 2101) hidup di core/accounts.FIELDS — posting
+# resolve: akun default jurnal > akun default global > fallback demo itu.
 
 
-def _invoice_legs(h: dict) -> list[tuple[str, str, float, str]]:
-    """Balanced debit/credit pairs for one transaction_invoice header."""
+async def _invoice_disc_lines(session, kantor: str, inv_id: str,
+                              acc: AccountCtx) -> list[tuple[str, float]]:
+    """Diskon PER BARIS invoice penjualan, mirror legacy
+    transaksi_sales_invoice_create (kaki "Transaksi Sales Discount"):
+    nominal = item_details.discount_decimal (FE sudah menyimpan nominal hasil
+    diskon %, total_price = gross − nominal), akun =
+    item_gl_account.acc_item_discount per item → fallback akun default global
+    item_discount. Baris tanpa akun (dua-duanya kosong) TIDAK di-leg —
+    diskonnya tetap terlipat ke Penjualan (perilaku lama, opt-in per bucket).
+    Akun override yang terisi tapi bukan leaf aktif = 400 (sama ketatnya dgn
+    Setup). Returns [(akun_debit, total_nominal)] sudah digabung per akun."""
+    det = await get_table("transaction_invoice_item_details")
+    rows = (await session.execute(
+        select(det.c.id_item, func.sum(det.c.discount_decimal).label("d"))
+        .where(det.c.id_kantor == kantor, det.c.id_transaction_invoice == inv_id)
+        .group_by(det.c.id_item)
+    )).all()
+    per_item = [(str(r.id_item or "").strip(), round(float(r.d or 0), 2))
+                for r in rows]
+    per_item = [(i, d) for i, d in per_item if i and d > 0]
+    if not per_item:
+        return []
+    igl = await get_table("item_gl_account")
+    ov = (await session.execute(
+        select(igl.c.id_item, igl.c.acc_item_discount).where(
+            igl.c.id_kantor == kantor,
+            igl.c.id_item.in_([i for i, _ in per_item]))
+    )).all()
+    ov_map = {str(r.id_item or "").strip():
+              str(r.acc_item_discount or "").strip() for r in ov}
+    glob = acc.resolve_optional("item_discount")
+    merged: dict[str, float] = {}
+    for item, d in per_item:
+        a = ov_map.get(item, "")
+        if a and a not in acc.leaves:
+            raise ApiLogicError(
+                f"akun diskon item {item} ({a}) dari Item › GL Account bukan "
+                "akun rincian aktif di COA kantor ini — perbaiki dulu")
+        a = a or glob
+        if not a:
+            continue  # tidak ada akun di mana pun: lipat ke Penjualan (net)
+        merged[a] = round(merged.get(a, 0.0) + d, 2)
+    return list(merged.items())
+
+
+def _invoice_legs(h: dict, acc: AccountCtx,
+                  line_discs: list[tuple[str, float]] | None = None
+                  ) -> list[tuple[str, str, float, str]]:
+    """Balanced debit/credit pairs for one transaction_invoice header.
+
+    Odoo-style account routing (2026-12-09): sisi "wajah" invoice (piutang/
+    hutang vs pendapatan/persediaan) ikut AKUN DEFAULT JURNAL yang resolved
+    untuk kode transaksi ini (Setup>Journals), lalu fallback akun default
+    global (Setup>Akun Default) / demo COA. PPN, HPP dan persediaan selalu
+    dari akun default global — jurnal penjualan & pembelian memakai sisi
+    D/K yang sama untuk PPN/HPP sehingga tidak aman jadi override per jurnal.
+
+    Kaki DISKON penjualan (parity legacy, opt-in — 2026-12-09): kalau
+    sales_discount (header) / item_discount atau override per item (baris)
+    terisi, Penjualan di-post GROSS lalu tiap bucket diskon jadi kaki
+    Dr Diskon / Cr Piutang — Piutang net tetap = grand_total dan revenue net
+    tetap = base seperti sebelumnya. Bucket tanpa akun tetap terlipat (net).
+    Pembelian tidak punya kaki diskon — legacy juga begitu: diskon pembelian
+    dialokasikan ke nilai persediaan (transaksi_purchase_invoice_create
+    Prorate Total×tp/Subtotal), akun item-discount cuma divalidasi, tidak
+    pernah dipakai kaki."""
     g = float(h.get("grand_total") or 0)
     vat = float(h.get("total_vat") or 0)
     cost = float(h.get("total_cost") or 0)
     tt = int(h.get("transaction_type") or 0)
     legs: list[tuple[str, str, float, str]] = []
     if tt == 1:  # sales: Piutang full grand, revenue net, PPN on top; HPP from cost
+        piutang = acc.resolve("receivable", journal_side="debit")
+        pendapatan = acc.resolve("item_sales", journal_side="credit")
+        ppn = acc.resolve("vat_output")
         base = round(g - vat, 2)
-        if base > 0:
-            legs.append((INV_PIUTANG, INV_PENDAPATAN, base, "Penjualan"))
+        # header discount — prioritas sama dgn _recalc_totals: % dulu, lalu nominal
+        subtotal = float(h.get("subtotal") or 0)
+        disc_hdr = 0.0
+        if h.get("discount_percent"):
+            disc_hdr = round(float(h["discount_percent"]) * subtotal / 100.0, 2)
+        elif h.get("discount_decimal"):
+            disc_hdr = round(float(h["discount_decimal"] or 0), 2)
+        hdr_acc = acc.resolve_optional("sales_discount") if disc_hdr > 0 else ""
+        disc_legs: dict[str, float] = {}
+        if hdr_acc and disc_hdr > 0:
+            disc_legs[hdr_acc] = disc_hdr
+        for a, v in (line_discs or []):
+            if v and v > 0:
+                disc_legs[str(a)] = round(disc_legs.get(str(a), 0.0) + float(v), 2)
+        disc_posted = round(sum(disc_legs.values()), 2)
+        gross = round(base + disc_posted, 2)
+        if gross > 0:
+            legs.append((piutang, pendapatan, gross, "Penjualan"))
+        for a, v in disc_legs.items():
+            if v > 0:
+                legs.append((a, piutang, v, "Diskon Penjualan"))
         if vat > 0:
-            legs.append((INV_PIUTANG, INV_PPN, vat, "PPN keluaran"))
+            legs.append((piutang, ppn, vat, "PPN keluaran"))
         if cost > 0:
-            legs.append((INV_HPP, INV_PERSEDIAAN, cost, "HPP penjualan"))
+            legs.append((acc.resolve("item_cogs"), acc.resolve("item_inventory"),
+                         cost, "HPP penjualan"))
     elif tt == 2:  # purchase: Persediaan + PPN masukan against Hutang
+        persediaan = acc.resolve("item_inventory", journal_side="debit")
+        hutang = acc.resolve("payable", journal_side="credit")
+        ppn = acc.resolve("vat_input")
         base = round(g - vat, 2)
         if base > 0:
-            legs.append((PUR_PERSEDIAAN, PUR_HUTANG, base, "Pembelian barang"))
+            legs.append((persediaan, hutang, base, "Pembelian barang"))
         if vat > 0:
-            legs.append((INV_PPN, PUR_HUTANG, vat, "PPN pembelian"))
+            legs.append((ppn, hutang, vat, "PPN pembelian"))
     return legs
 
 

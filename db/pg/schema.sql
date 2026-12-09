@@ -3055,6 +3055,21 @@ CREATE TABLE IF NOT EXISTS "setup_journal_default" (
   PRIMARY KEY ("id_kantor", "kode_transaksi")
 );
 
+-- Akun default per JURNAL ala Odoo (addition 2026-12-09): wajah jurnal tsb —
+-- PENJUALAN D=Piutang/K=Penjualan, PEMBELIAN D=Persediaan/K=Hutang,
+-- PEMBAYARAN D=sisi kas tanda terima / K=sisi kas pembayaran. Rantai posting:
+-- akun eksplisit dokumen > akun jurnal ini > setup_references > fallback demo
+-- (lihat be/app/core/accounts.py).
+ALTER TABLE "setup_journal" ADD COLUMN IF NOT EXISTS "acc_debit" varchar(15);
+ALTER TABLE "setup_journal" ADD COLUMN IF NOT EXISTS "acc_credit" varchar(15);
+-- Akun default global: PPN keluaran/masukan belum ada di setup_references
+-- legacy (dulu hardcoded 2102); sisanya (company/tax/trading/assets/project/
+-- item) sudah lengkap di tabel itu — tinggal diekspos halaman Setup>Akun Default.
+ALTER TABLE "setup_references" ADD COLUMN IF NOT EXISTS "acc_tax_output" varchar(100);
+ALTER TABLE "setup_references" ADD COLUMN IF NOT EXISTS "acc_tax_output_name" varchar(100);
+ALTER TABLE "setup_references" ADD COLUMN IF NOT EXISTS "acc_tax_input" varchar(100);
+ALTER TABLE "setup_references" ADD COLUMN IF NOT EXISTS "acc_tax_input_name" varchar(100);
+
 ALTER TABLE "master_transaksi" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);
 -- history_gl ikut: view_all_transaksi UNION master_transaksi.* + history_gl.*
 ALTER TABLE "history_gl" ADD COLUMN IF NOT EXISTS "journal_code" varchar(10);

@@ -176,6 +176,16 @@ async def seed() -> None:
             await conn.exec_driver_sql(
                 f'ALTER TABLE "{t}" ADD COLUMN IF NOT EXISTS journal_code VARCHAR(10)'
             )
+        # addition 2026-12-09: akun default per jurnal (ala Odoo) + akun PPN
+        # global di setup_references (lihat core/accounts.py + db/pg/schema.sql)
+        await conn.exec_driver_sql(
+            'ALTER TABLE "setup_journal" ADD COLUMN IF NOT EXISTS acc_debit VARCHAR(15)')
+        await conn.exec_driver_sql(
+            'ALTER TABLE "setup_journal" ADD COLUMN IF NOT EXISTS acc_credit VARCHAR(15)')
+        for col in ("acc_tax_output", "acc_tax_output_name",
+                    "acc_tax_input", "acc_tax_input_name"):
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "setup_references" ADD COLUMN IF NOT EXISTS {col} VARCHAR(100)')
         await conn.exec_driver_sql(
             'CREATE INDEX IF NOT EXISTS idx_master_transaksi_journal_code '
             'ON master_transaksi (journal_code)'
