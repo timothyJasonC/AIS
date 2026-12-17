@@ -1,0 +1,53 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 126 126">
+
+  <defs>
+    <linearGradient id="ais-gradient"
+                    gradientUnits="userSpaceOnUse"
+                    x1="40" y1="8"
+                    x2="75" y2="119">
+      <stop offset="0%" stop-color="#0069DF"/>
+      <stop offset="50%" stop-color="#008BDF"/>
+      <stop offset="100%" stop-color="#00BDD2"/>
+    </linearGradient>
+  </defs>
+
+  <g fill="url(#ais-gradient)">
+
+    <!-- Left arch -->
+    <path d="
+      M88 14
+      A55 55 0 0 0 22 103
+      Q27 110 32 103
+      Q35 100 35 93
+      L35 62
+      Q35 49 46 44
+      L70 32
+      Q80 25 88 14
+      Z
+    "/>
+
+    <!-- Center pillar -->
+    <path d="
+      M52 62
+      Q52 49 65 49
+      L73 49
+      L73 119
+      L52 119
+      Z
+    "/>
+
+    <!-- Right arch -->
+    <path d="
+      M99 25
+      Q103 23 107 30
+      A55 55 0 0 1 101 104
+      Q92 113 92 99
+      L92 44
+      Q92 31 99 25
+      Z
+    "/>
+
+  </g>
+</svg>

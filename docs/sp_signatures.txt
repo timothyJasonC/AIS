@@ -1,0 +1,5008 @@
+aba_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+accrual_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAccrual varchar
+    IN DebitAcc varchar
+    IN CreditAcc varchar
+    IN AccrualType varchar
+    IN Periode int
+    IN Amount decimal
+    IN EffectiveDate date
+    IN DueDate date
+    IN Description varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+accrual_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAccrual varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+accrual_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+accrual_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAccrual varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+accrual_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAccrual varchar
+    IN DebitAcc varchar
+    IN CreditAcc varchar
+    IN AccrualType varchar
+    IN Periode int
+    IN Amount decimal
+    IN EffectiveDate date
+    IN DueDate date
+    IN Description varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+advance_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAdvancePayment varchar
+    IN TransactionType int
+    IN IDReferenceForm varchar
+    IN AdvancePaymentDate date
+    IN PONumber varchar
+    IN IDCustomerAndVendor varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN Vat int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IncludePPN int
+    IN TaxDocument varchar
+    IN TaxTransactionType varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN TotalOrder decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+advance_payment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAdvancePayment varchar
+    IN TransactionType int
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+advance_payment_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TransactionType varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+advance_payment_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TransactionType int
+    IN IDAdvancePayment varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+advance_payment_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAdvancePayment varchar
+    IN TransactionType int
+    IN IDReferenceForm varchar
+    IN AdvancePaymentDate date
+    IN PONumber varchar
+    IN IDCustomerAndVendor varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN Vat int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IncludePPN int
+    IN TotalOrder decimal
+    IN SubTotal decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+bank_account_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNo varchar
+    IN NamaPemilik varchar
+    IN SandiBank varchar
+    IN JenisPenempatan varchar
+    IN IDValuta varchar
+    IN LokasiBank varchar
+    IN IDNegara varchar
+    IN TanggalBuka date
+    IN TanggalEfektif date
+    IN JangkaWaktu int
+    IN TanggalJatuhTempo date
+    IN SukuBunga decimal
+    IN SaldoAwal decimal
+    IN SaldoBunga decimal
+    IN SaldoAccrue decimal
+    IN SaldoBlokir decimal
+    IN SaldoAkhir decimal
+    IN GLInduk varchar
+    IN GLAccrue varchar
+    IN GLPendapatanBunga varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+bank_account_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNo varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+bank_account_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+bank_account_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNo varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+bank_account_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN RegNo int
+    IN AccountNo varchar
+    IN NamaPemilik varchar
+    IN SandiBank varchar
+    IN JenisPenempatan varchar
+    IN IDValuta varchar
+    IN LokasiBank varchar
+    IN IDNegara varchar
+    IN TanggalBuka date
+    IN TanggalEfektif date
+    IN JangkaWaktu int
+    IN TanggalJatuhTempo date
+    IN SukuBunga decimal
+    IN SaldoAwal decimal
+    IN SaldoBunga decimal
+    IN SaldoAccrue decimal
+    IN SaldoBlokir decimal
+    IN SaldoAkhir decimal
+    IN GLInduk varchar
+    IN GLAccrue varchar
+    IN GLPendapatanBunga varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+batch_accrual  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN TanggalAccrued date
+    OUT Proses tinyint
+    OUT ErrMessage text
+batch_accrual_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    IN TanggalAccrued date
+    OUT Proses tinyint
+    OUT ErrMessage text
+batch_amortisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN TanggalAmortisasi date
+    OUT Proses tinyint
+    OUT ErrMessage text
+batch_amortisasi_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    IN TanggalAmortisasi date
+    OUT Proses tinyint
+    OUT ErrMessage text
+cash_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+check_limit_transaction  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN CheckTrx int
+    IN AccDebitTrx varchar
+    IN AccCreditTrx varchar
+    IN NominalTrx decimal
+    OUT StatusTrx int
+    OUT ResultMessage varchar
+closing_aba  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_aba_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_asset  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_asset_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_end  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN TanggalClosing date
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_end_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    IN ClosingDate date
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_gl  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_gl_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_initialize  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalClosing date
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_item  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_item_all_branch  ||  IN IDKantor varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_item_by_warehouse  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+closing_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN ClosingDate date
+    OUT Proses int
+    OUT ErrMessage text
+closing_verification  ||  IN IDKantor varchar
+    IN ClosingDate date
+    OUT Proses int
+    OUT ErrMessage text
+closing_verification_balance  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN ClosingDate date
+    OUT Proses int
+    OUT ErrMessage text
+closing_verification_unauthorize  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    OUT Proses int
+    OUT ErrMessage text
+customer_address_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN Address varchar
+    IN Area varchar
+    IN PostallCode varchar
+    IN Country varchar
+customer_address_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_address_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN TanggalTrx date
+    IN FlagData int
+    IN NoTrx varchar
+    IN IDTerms varchar
+    IN NominalTrx decimal
+    IN KeteranganTrx varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+customer_balance_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN FlagData int
+customer_balance_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+customer_contact_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN NamaIdentitas varchar
+    IN JabatanContact varchar
+    IN NoTelpKantor1 varchar
+    IN Ext1 varchar
+    IN NoTelpKantor2 varchar
+    IN Ext2 varchar
+    IN NoTelp varchar
+    IN NoHP varchar
+    IN NoFax varchar
+    IN AlamatEmail varchar
+customer_contact_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_contact_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN NamaCustomer varchar
+    IN PhoneCustomer varchar
+    IN HpCustomer varchar
+    IN WebCustomer varchar
+    IN DefaultCurrency varchar
+    IN FaxCustomer varchar
+    IN EmailCustomer varchar
+    IN BillingAddress varchar
+    IN BillingArea varchar
+    IN BillingPostallCode varchar
+    IN BillingCountry varchar
+    IN DeliveryAddress varchar
+    IN DeliveryArea varchar
+    IN DeliveryPostallCode varchar
+    IN DeliveryCountry varchar
+    IN DefaultSalesDiscount decimal
+    IN DefaultSalesDescription varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+customer_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+customer_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+customer_gl_account_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN AccDp varchar
+    IN AccDpName varchar
+    IN AccReceivables varchar
+    IN AccReceivablesName varchar
+customer_gl_account_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_gl_account_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+customer_taxes_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN IDNo varchar
+    IN TaxNo varchar
+    IN DocumentType varchar
+    IN TrxType varchar
+    IN FlagTaxIncluded int
+    IN TaxAddress varchar
+    IN TaxArea varchar
+    IN TaxPostallCode varchar
+    IN TaxCountry varchar
+customer_taxes_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_taxes_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_terms_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN IDTerms varchar
+    IN CustomerOutstandingInvoice decimal
+    IN CustomerLimitAmount decimal
+customer_terms_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_terms_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+customer_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCustomer varchar
+    IN NamaCustomer varchar
+    IN PhoneCustomer varchar
+    IN HpCustomer varchar
+    IN WebCustomer varchar
+    IN DefaultCurrency varchar
+    IN FaxCustomer varchar
+    IN EmailCustomer varchar
+    IN BillingAddress varchar
+    IN BillingArea varchar
+    IN BillingPostallCode varchar
+    IN BillingCountry varchar
+    IN DeliveryAddress varchar
+    IN DeliveryArea varchar
+    IN DeliveryPostallCode varchar
+    IN DeliveryCountry varchar
+    IN DefaultSalesDiscount varchar
+    IN DefaultSalesDescription varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+delivery_order_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDSalesOrder varchar
+    IN DeliveryOrderDate date
+    IN PONumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomer varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+delivery_order_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+delivery_order_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+delivery_order_item_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDSalesOrder varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN IDWarehouse varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+delivery_order_item_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+delivery_order_item_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+delivery_order_item_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+delivery_order_item_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDItem varchar
+delivery_order_item_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDItem varchar
+delivery_order_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+delivery_order_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    IN IDSalesOrder varchar
+    IN DeliveryOrderDate date
+    IN PONumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomer varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_budget_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    IN GlAccount varchar
+    IN BudgetType int
+    IN Year int
+    IN Month int
+    IN Budget decimal
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_budget_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    IN Year int
+    IN BudgetMonth int
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_budget_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    IN Year int
+    IN Month int
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+department_budget_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDdepartment varchar
+    IN Year int
+    IN Month int
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    IN GlAccount varchar
+    IN OpeningBalanceDate date
+    IN Balance decimal
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_opening_balance_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+department_opening_balance_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDepartment varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+department_opening_balance_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDdepartment varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+do_update_status_aktif_so  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDeliveryOrder varchar
+    OUT Proses int
+    OUT ErrMessage text
+expense_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+    IN IDProject varchar
+    IN ExpensePaymentDate date
+    IN AccountType varchar
+    IN AccountNo varchar
+    IN AccountName varchar
+    IN TotalPayment decimal
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+expense_payment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+expense_payment_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+    IN RegNo int
+    IN IDProject varchar
+    IN IDLabourCost varchar
+    IN AccExpenseNo varchar
+    IN AccExpenseName varchar
+    IN Amount decimal
+    IN Notes text
+expense_payment_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+expense_payment_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+expense_payment_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+expense_payment_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+expense_payment_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVoucherNo varchar
+    IN IDProject varchar
+    IN ExpensePaymentDate date
+    IN AccountType varchar
+    IN AccountNo varchar
+    IN AccountName varchar
+    IN TotalPayment decimal
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_changes_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsChanges varchar
+    IN Tanggal date
+    IN IDFixedAssets varchar
+    IN BookValue decimal
+    IN RevaluationAmount decimal
+    IN AccProfitLoss varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_changes_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsChanges varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_changes_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+fixed_assets_changes_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsChanges varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_changes_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsChanges varchar
+    IN Tanggal date
+    IN IDFixedAssets varchar
+    IN BookValue decimal
+    IN RevaluationAmount decimal
+    IN AccProfitLoss varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssets varchar
+    IN InventoryNumber varchar
+    IN InventoryName varchar
+    IN MasterAcc varchar
+    IN AccumulatedDepreciationAcc varchar
+    IN DepreciationExpenseAcc varchar
+    IN IDDepartment varchar
+    IN Classification varchar
+    IN UsefulLife int
+    IN AcquisitionDate date
+    IN AcquisitionValue decimal
+    IN SourceOfAcquisition varchar
+    IN ResidualValue decimal
+    IN Amount decimal
+    IN StartDateAmortization date
+    IN EndDateAmortization date
+    IN AssetType varchar
+    IN AssetStatus varchar
+    IN Deskripsi text
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssets varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+fixed_assets_disposition_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsDisposition varchar
+    IN Tanggal date
+    IN IDFixedAssets varchar
+    IN BookValue decimal
+    IN Quantity decimal
+    IN AccProfitLoss varchar
+    IN Acc varchar
+    IN AccType varchar
+    IN ForSale int
+    IN Price decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_disposition_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsDisposition varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_disposition_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+fixed_assets_disposition_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsDisposition varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_disposition_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssetsDisposition varchar
+    IN Tanggal date
+    IN IDFixedAssets varchar
+    IN BookValue decimal
+    IN Quantity decimal
+    IN AccProfitLoss varchar
+    IN Acc varchar
+    IN AccType varchar
+    IN ForSale int
+    IN Price decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN IDFixedAssets varchar
+    IN InventoryNumber varchar
+    IN InventoryName varchar
+    IN MasterAcc varchar
+    IN AccumulatedDepreciationAcc varchar
+    IN DepreciationExpenseAcc varchar
+    IN IDDepartment varchar
+    IN Classification varchar
+    IN UsefulLife int
+    IN AcquisitionDate date
+    IN AcquisitionValue decimal
+    IN BookValue decimal
+    IN SourceOfAcquisition varchar
+    IN ResidualValue decimal
+    IN Amount decimal
+    IN StartDateAmortization date
+    IN EndDateAmortization date
+    IN Amorke int
+    IN AssetType varchar
+    IN AssetStatus varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+fixed_assets_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssets varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_assets_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDFixedAssets varchar
+    IN InventoryNumber varchar
+    IN InventoryName varchar
+    IN MasterAcc varchar
+    IN AccumulatedDepreciationAcc varchar
+    IN DepreciationExpenseAcc varchar
+    IN IDDepartment varchar
+    IN Classification varchar
+    IN UsefulLife int
+    IN AcquisitionDate date
+    IN AcquisitionValue decimal
+    IN SourceOfAcquisition varchar
+    IN ResidualValue decimal
+    IN Amount decimal
+    IN StartDateAmortization date
+    IN EndDateAmortization date
+    IN AssetType varchar
+    IN AssetStatus varchar
+    IN Deskripsi text
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+fixed_asset_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDFixedAsset varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+get_advance_payment_project_invoice_bill  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN NoReg int
+    OUT Proses int
+    OUT ErrMessage text
+    OUT AdvancePaymentValue decimal
+get_available_project_term  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+get_bulan_berjalan  ||  IN IDKantor varchar
+get_inter_branch_office_account  ||  IN IDKantor varchar
+    IN Type varchar
+    IN SearchData varchar
+get_labour_cost_account_by_project  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN IDLabourCost varchar
+get_material_budget_by_project  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN ItemType varchar
+get_outstanding_advance_payment  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAdvancePayment varchar
+    IN TransactionType int
+    OUT Outstanding decimal
+get_outstanding_payment  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDInvoice varchar
+    IN TransactionType int
+    OUT Outstanding decimal
+get_outstanding_project_invoice_payment  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    OUT Outstanding decimal
+get_project_bill  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN NoReg int
+    OUT Proses int
+    OUT ErrMessage text
+    OUT BillValue decimal
+get_proses_closing  ||  IN IDKantor varchar
+get_reference_document_from_invoice  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+get_reference_document_new  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN ReferenceDocType varchar
+    IN ReferenceFormType varchar
+    IN ReferenceFormID varchar
+get_remaining_po_quantity  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+get_remaining_so_quantity  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+get_tanggal_besok  ||  IN IDKantor varchar
+get_tanggal_kemarin  ||  IN IDKantor varchar
+get_tanggal_operasional  ||  IN IDKantor varchar
+gl_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+history_aba  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+history_asset  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+history_gl  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+history_item  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses tinyint
+    OUT ErrMessage text
+hitung_nilai_pembayaran  ||  IN TransactionType int
+    IN NoInvoice varchar
+    OUT NilaiPembayaran decimal
+init_data  ||  IN TanggalCutOff date
+    OUT Proses int
+    OUT ErrMessage text
+item_adjustment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+    IN IDWarehouse varchar
+    IN ItemAdjustmentDate date
+    IN GLAccount varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_adjustment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_adjustment_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+    IN IDItem varchar
+    IN AdjustmentType int
+    IN CurrentQuantity decimal
+    IN AdjustmentQuantity decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+item_adjustment_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+item_adjustment_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+item_adjustment_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_adjustment_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_adjustment_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemAdjustment varchar
+    IN IDWarehouse varchar
+    IN ItemAdjustmentDate date
+    IN GLAccount varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN ItemType varchar
+    IN IDItemCategory varchar
+    IN SubItemNo varchar
+    IN ItemName varchar
+    IN ItemDesc varchar
+    IN InventoryPartType varchar
+    IN DefaultStandardCost decimal
+    IN ItemUnit varchar
+    IN DefaultDepartment varchar
+    IN WarehouseID varchar
+    IN DefaultProject varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+    IN ItemLength decimal
+    IN ItemWidth decimal
+    IN ItemHeight decimal
+    IN ItemWeight decimal
+    IN DeliveryLeadTime int
+    IN TimeUnit varchar
+    IN BarcodeNo varchar
+    IN StatusAktif int
+    IN ImageData longblob
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_gl_account_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+item_gl_account_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN AccItemInventory varchar
+    IN AccItemInventoryName varchar
+    IN AccItemSales varchar
+    IN AccItemSalesName varchar
+    IN AccSalesReturn varchar
+    IN AccSalesReturnName varchar
+    IN AccItemDiscount varchar
+    IN AccItemDiscountName varchar
+    IN AccItemGoodsInTransit varchar
+    IN AccItemgoodsInTransitName varchar
+    IN AccItemCOGS varchar
+    IN AccItemCOGSName varchar
+    IN AccItemPurchaseReturn varchar
+    IN AccItemPurchaseReturnName varchar
+    IN AccItemExpense varchar
+    IN AccItemExpenseName varchar
+    IN AccItemUnbilledGoods varchar
+    IN AccItemUnbilledGoodsName varchar
+    IN AccItemAdministrative varchar
+    IN AccItemAdministrativeName varchar
+item_grouping_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+    IN SellingPrice decimal
+    IN TaxCode varchar
+    IN Unit varchar
+    IN AutoCalculate int
+    IN PrintOnInvoice int
+    IN AccSales varchar
+    IN AccSalesName varchar
+    IN AccSalesRet varchar
+    IN AccSalesRetName varchar
+    IN AccSalesDisc varchar
+    IN AccSalesDiscName varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_grouping_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_grouping_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+item_grouping_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+item_grouping_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+item_grouping_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_grouping_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_grouping_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemGrouping varchar
+    IN SellingPrice decimal
+    IN TaxCode varchar
+    IN Unit varchar
+    IN AutoCalculate int
+    IN PrintOnInvoice int
+    IN AccSales varchar
+    IN AccSalesName varchar
+    IN AccSalesRet varchar
+    IN AccSalesRetName varchar
+    IN AccSalesDisc varchar
+    IN AccSalesDiscName varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN TanggalTrx date
+    IN FlagData int
+    IN vQtyTrx decimal
+    IN ItemUnit varchar
+    IN UnitPriceTrx decimal
+    IN IDWarehouse varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+item_opening_balance_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN FlagData int
+item_opening_balance_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_opening_balance_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN Tanggal date
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+item_opening_balance_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+item_opening_balance_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN Tanggal date
+item_order_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+    IN IDWarehouse varchar
+    IN ItemOrderDate date
+    IN TipePermintaan varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_order_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_order_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+    IN IDItem varchar
+    IN RequestedDate date
+    IN Quantity decimal
+    IN Unit varchar
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Notes varchar
+item_order_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+item_order_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+item_order_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_order_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_order_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemOrder varchar
+    IN IDWarehouse varchar
+    IN ItemOrderDate date
+    IN TipePermintaan varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_purchase_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+item_purchase_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN PreferedVendor varchar
+    IN PurchasePrice decimal
+    IN MinimumQtyReorder decimal
+    IN MinimumStock decimal
+    IN PurchaseTaxCode varchar
+    IN PurchaseVat varchar
+item_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+item_sales_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+item_sales_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN DefaultDiscount decimal
+    IN DefaultSellingPrice decimal
+    IN SalesTaxCode varchar
+    IN SalesVat varchar
+item_transfer_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+    IN IDItemOrder varchar
+    IN IDWarehouseFrom varchar
+    IN IDWarehouseTo varchar
+    IN ItemTransferDate date
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_transfer_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_transfer_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+    IN IDItem varchar
+    IN CurrentQuantity decimal
+    IN Quantity decimal
+    IN Unit varchar
+item_transfer_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+item_transfer_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+item_transfer_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+item_transfer_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_transfer_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItemTransfer varchar
+    IN IDItemOrder varchar
+    IN IDWarehouseFrom varchar
+    IN IDWarehouseTo varchar
+    IN ItemTransferDate date
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+item_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN ItemType varchar
+    IN IDItemCategory varchar
+    IN SubItemNo varchar
+    IN ItemName varchar
+    IN ItemDesc varchar
+    IN InventoryPartType varchar
+    IN DefaultStandardCost decimal
+    IN ItemUnit varchar
+    IN DefaultDepartment varchar
+    IN WarehouseID varchar
+    IN DefaultProject varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+    IN ItemLength decimal
+    IN ItemWidth decimal
+    IN ItemHeight decimal
+    IN ItemWeight decimal
+    IN DeliveryLeadTime int
+    IN TimeUnit varchar
+    IN BarcodeNo varchar
+    IN StatusAktif int
+    IN UpdateImage int
+    IN ImageData longblob
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+labour_cost_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDLabourCost varchar
+    IN Unit varchar
+    IN TypeCost varchar
+    IN DefaultPrice decimal
+    IN DefaultCost decimal
+    IN AccExpenseAccount varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+labour_cost_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDLabourCost varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+labour_cost_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+labour_cost_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDLabourCost varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+labour_cost_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDLabourCost varchar
+    IN Unit varchar
+    IN TypeCost varchar
+    IN DefaultPrice decimal
+    IN DefaultCost decimal
+    IN AccExpenseAccount varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+master_transaksi_bl  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN ModulDebit varchar
+    IN ModulCredit varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+master_transaksi_cancel  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN NomorPackage varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+master_transaksi_cancel_new  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN TanggalTransaksi date
+    IN DokumenTransaksi varchar
+    IN KeyParam varchar
+    IN CodeParam varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+master_transaksi_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+master_transaksi_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserId varchar
+    IN TanggalTransaksi date
+    IN DokumenTransaksi varchar
+    IN KodeTransaksi varchar
+master_transaksi_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+material_in_used_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN IDProject varchar
+    IN ProjectName varchar
+    IN MaterialInUsedDate date
+    IN Description text
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+material_in_used_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+material_in_used_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN RegNo int
+    IN IDProject varchar
+    IN IDItem varchar
+    IN ItemName varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN IDWarehouse varchar
+    IN Notes text
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+material_in_used_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+material_in_used_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+material_in_used_details_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+material_in_used_details_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN IDItem varchar
+material_in_used_details_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN IDItem varchar
+material_in_used_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+material_in_used_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+material_in_used_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN MaterialInUsedNo varchar
+    IN IDProject varchar
+    IN ProjectName varchar
+    IN MaterialInUsedDate date
+    IN Description text
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+no_package_create  ||  IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserId varchar
+    OUT RegNo int
+    OUT NoPackage varchar
+pi_update_project_term  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    OUT Proses int
+    OUT ErrMessage text
+pi_update_status_aktif_project  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+po_update_status_aktif_pq  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+project_budget_job_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+    IN JobTitle varchar
+    IN Volume decimal
+    IN Unit varchar
+    IN TotalMaterialCost decimal
+    IN TotalLabourCost decimal
+    IN TotalPrice decimal
+    IN StartDate date
+    IN FinishDate date
+project_budget_job_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_budget_job_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_budget_labour_cost_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+    IN IDLabourCost varchar
+    IN Deskripsi varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN BudgetCost decimal
+    IN TotalCost decimal
+project_budget_labour_cost_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+project_budget_labour_cost_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+project_budget_material_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+    IN IDItem varchar
+    IN Deskripsi varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN BudgetCost decimal
+    IN TotalCost decimal
+project_budget_material_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+project_budget_material_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+project_control_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN NamaProject varchar
+    IN Address varchar
+    IN Area varchar
+    IN PostallCode varchar
+    IN Country varchar
+    IN NoContract varchar
+    IN NamaContact varchar
+    IN NamaManager varchar
+    IN StartDate date
+    IN FinishDate date
+    IN Progress decimal
+    IN IsFinish int
+    IN IDCustomer varchar
+    IN IsDp int
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+project_ending_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN ProjectEndingDate date
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_ending_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_ending_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+project_ending_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_ending_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN ProjectEndingDate date
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_files_upload_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN RegNo int
+    IN FileType varchar
+    IN FileContent longtext
+    IN FileName varchar
+project_files_upload_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_files_upload_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_gl_account_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN AccProjectInProcess varchar
+    IN AccAdvanceRevenue varchar
+    IN AccRevenue varchar
+    IN AccCostOfProjectSold varchar
+project_gl_account_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_gl_account_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_invoice_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    IN IDProject varchar
+    IN ProjectTerm int
+    IN InvoiceDate date
+    IN IDCustomer varchar
+    IN IsDp int
+    IN AdvancePayment decimal
+    IN PaymentType varchar
+    IN Address varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN TaxDocument varchar
+    IN TaxTransactionType varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_invoice_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_invoice_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+project_invoice_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_invoice_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    IN IDProject varchar
+    IN ProjectTerm int
+    IN InvoiceDate date
+    IN IDCustomer varchar
+    IN IsDp int
+    IN AdvancePayment decimal
+    IN PaymentType varchar
+    IN Address varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN TaxDocument varchar
+    IN TaxTransactionType varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_setup_budget_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN TaxCode varchar
+    IN TaxRate decimal
+    IN Vat int
+    IN TotalIncludeTax int
+    IN ContractorPercent decimal
+    IN ContractorDecimal decimal
+    IN TotalVat decimal
+    IN OtherServices decimal
+    IN Subtotal decimal
+    IN GrandTotal decimal
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+project_term_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN TanggalInvoice date
+    IN NoReg int
+    IN Progress int
+    IN Bill int
+    IN StatusAktif int
+project_term_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_term_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+project_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN NamaProject varchar
+    IN Address varchar
+    IN Area varchar
+    IN PostallCode varchar
+    IN Country varchar
+    IN NoContract varchar
+    IN NamaContact varchar
+    IN NamaManager varchar
+    IN StartDate date
+    IN FinishDate date
+    IN Progress decimal
+    IN IsFinish int
+    IN IDCustomer varchar
+    IN IsDp int
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+proses_closing  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    OUT Proses int
+    OUT ErrMessage text
+pruchase_return_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN DeleteUser varchar
+purchase_order_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN IDPurchaseQuotation varchar
+    IN PurchaseOrderDate date
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDVendor varchar
+    IN PaymentType varchar
+    IN ShippingAddress varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_order_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_order_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalVat decimal
+    IN TotalPrice decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+purchase_order_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+purchase_order_files_upload_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN RegNo int
+    IN FileType varchar
+    IN FileContent longtext
+    IN FileName varchar
+purchase_order_files_upload_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_files_upload_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_other_fees_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN GlAccount varchar
+    IN GlAccountName varchar
+    IN Price decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+purchase_order_other_fees_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_other_fees_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+purchase_order_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_order_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseOrder varchar
+    IN IDPurchaseQuotation varchar
+    IN PurchaseOrderDate date
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDVendor varchar
+    IN PaymentType varchar
+    IN ShippingAddress varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_quotation_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN PurchaseQuotationDate date
+    IN IDVendor varchar
+    IN PaymentType varchar
+    IN ShippingAddress varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_quotation_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_quotation_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalVat decimal
+    IN TotalPrice decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+purchase_quotation_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+purchase_quotation_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+purchase_quotation_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+purchase_quotation_other_fees_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN GlAccount varchar
+    IN GlAccountName varchar
+    IN Price decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+purchase_quotation_other_fees_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+purchase_quotation_other_fees_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+purchase_quotation_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_quotation_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseQuotation varchar
+    IN PurchaseQuotationDate date
+    IN IDVendor varchar
+    IN PaymentType varchar
+    IN ShippingAddress varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_return_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDTransactionInvoice varchar
+    IN PurchaseReturnDate date
+    IN IDVendor varchar
+    IN Address varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocumentNo varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_return_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_return_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalPrice decimal
+    IN IDWarehouse varchar
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN TotalVat decimal
+    IN BasePrice decimal
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+purchase_return_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+purchase_return_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+purchase_return_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+purchase_return_item_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+purchase_return_item_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDItem varchar
+purchase_return_item_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDItem varchar
+purchase_return_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+purchase_return_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDPurchaseReturn varchar
+    IN IDTransactionInvoice varchar
+    IN PurchaseReturnDate date
+    IN IDVendor varchar
+    IN Address varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocumentNo varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN TotalVat decimal
+    IN SubTotal decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+qty_item_by_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN IDWarehouse varchar
+    IN IDSerialNumber varchar
+qty_item_by_sn_batch_saldo_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN IDWarehouse varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+qty_item_by_warehouse_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDItem varchar
+    IN IDWarehouse varchar
+    IN OpeningBalance decimal
+    IN DrMutasi decimal
+    IN CrMutasi decimal
+    IN EndBalance decimal
+    OUT Proses int
+    OUT ErrMessage text
+qty_item_by_warehouse_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN TanggalTransaksi date
+    IN IDWarehouse varchar
+recalculate_aba_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_cash_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_fixed_asset_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDFixedAssets varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_gl_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_item_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN AccountNumber varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_qty_item_by_sn_batch_saldo  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN IDWarehouse varchar
+    OUT Proses int
+    OUT ErrMessage text
+recalculate_qty_item_by_warehouse  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDItem varchar
+    IN IDWarehouse varchar
+    OUT Proses int
+    OUT ErrMessage text
+receive_item_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDPurchaseOrder varchar
+    IN ReceiveItemDate date
+    IN ReceiptNo varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDVendor varchar
+    IN ShippingAddress varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+receive_item_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+receive_item_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+receive_item_item_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN IDWarehouse varchar
+    IN BasePrice decimal
+    IN IDPurchaseOrder varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+receive_item_item_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+receive_item_item_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+receive_item_item_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+receive_item_item_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDItem varchar
+receive_item_item_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDItem varchar
+receive_item_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+receive_item_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    IN IDPurchaseOrder varchar
+    IN ReceiveItemDate date
+    IN ReceiptNo varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDVendor varchar
+    IN ShippingAddress varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+ref_display  ||  IN TableData varchar
+    IN ReferenceCode varchar
+    IN SearchData varchar
+ri_update_status_aktif_po  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDReceiveItem varchar
+    OUT Proses int
+    OUT ErrMessage text
+rma_action_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+    IN IDRma varchar
+    IN Tanggal date
+    IN TanggalEstFixed date
+    IN Technician varchar
+    IN IDItem varchar
+    IN NamaItem varchar
+    IN Action varchar
+    IN ReplaceIdItem varchar
+    IN ReplaceItemName varchar
+    IN StockWarehouse varchar
+    IN ScrapWarehouse varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_action_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_action_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+rma_action_item_used_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+    IN IDItem varchar
+    IN NamaItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+rma_action_item_used_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+rma_action_item_used_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+rma_action_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_action_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+    IN IDRma varchar
+    IN Tanggal date
+    IN TanggalEstFixed date
+    IN Technician varchar
+    IN IDItem varchar
+    IN NamaItem varchar
+    IN Action varchar
+    IN ReplaceIdItem varchar
+    IN ReplaceItemName varchar
+    IN StockWarehouse varchar
+    IN ScrapWarehouse varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_action_update_status_aktif_rma  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRmaAction varchar
+rma_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRma varchar
+    IN Tanggal date
+    IN TanggalEstFixed date
+    IN IDCustomer varchar
+    IN IDItem varchar
+    IN NamaItem varchar
+    IN IDTransactionInvoice varchar
+    IN Address varchar
+    IN Phone varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRma varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+rma_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRma varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+rma_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDRma varchar
+    IN Tanggal date
+    IN TanggalEstFixed date
+    IN IDCustomer varchar
+    IN IDItem varchar
+    IN NamaItem varchar
+    IN IDTransactionInvoice varchar
+    IN Address varchar
+    IN Phone varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_order_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN IDSalesQuotation varchar
+    IN SalesOrderDate date
+    IN PONumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomer varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_order_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_order_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN IDSalesQuotation varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalVat decimal
+    IN TotalPrice decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN IDWarehouse varchar
+    IN Sales varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+sales_order_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+sales_order_files_upload_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN RegNo int
+    IN FileType varchar
+    IN FileContent longtext
+    IN FileName varchar
+sales_order_files_upload_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_files_upload_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_other_fees_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN IDSalesQuotation varchar
+    IN GlAccount varchar
+    IN GlAccountName varchar
+    IN Price decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+sales_order_other_fees_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_other_fees_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+sales_order_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_order_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    IN IDSalesQuotation varchar
+    IN SalesOrderDate date
+    IN PONumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomer varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_quotation_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN SalesQuotationDate date
+    IN IDCustomer varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_quotation_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_quotation_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalVat decimal
+    IN TotalPrice decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+sales_quotation_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+sales_quotation_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+sales_quotation_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+sales_quotation_other_fees_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN GlAccount varchar
+    IN GlAccountName varchar
+    IN Price decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+sales_quotation_other_fees_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+sales_quotation_other_fees_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+sales_quotation_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_quotation_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesQuotation varchar
+    IN SalesQuotationDate date
+    IN IDCustomer varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_return_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDTransactionInvoice varchar
+    IN SalesReturnDate date
+    IN IDCustomer varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocumentNo varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_return_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_return_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalPrice decimal
+    IN IDWarehouse varchar
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN TotalVat decimal
+    IN ItemCost decimal
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+sales_return_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+sales_return_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+sales_return_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+sales_return_item_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+sales_return_item_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDItem varchar
+sales_return_item_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDItem varchar
+sales_return_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+sales_return_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesReturn varchar
+    IN IDTransactionInvoice varchar
+    IN SalesReturnDate date
+    IN IDCustomer varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocumentNo varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_day_off_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TahunLibur int
+    IN TanggalMulai date
+    IN TanggalAkhir date
+    IN HariSenin int
+    IN HariSelasa int
+    IN HariRabu int
+    IN HariKamis int
+    IN HariJumat int
+    IN HariSabtu int
+    IN HariMinggu int
+    IN KeteranganLibur varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+setup_day_off_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN KodeLibur varchar
+setup_day_off_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_day_off_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN KodeLibur varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+setup_day_off_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN KodeLibur varchar
+    IN KeteranganLibur varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+setup_department_create  ||  IN IDKantor varchar
+    IN IDDepartment varchar
+    IN NamaDepartment varchar
+    IN IDDepartmentParent varchar
+    IN DepartmentHead varchar
+    IN DepartmentSector varchar
+    IN DeskripsiDepartment varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_department_delete  ||  IN IDKantor varchar
+    IN IDDepartment varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_department_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_department_otorisasi  ||  IN IDKantor varchar
+    IN IDDepartment varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_department_update  ||  IN IDKantor varchar
+    IN IDDepartment varchar
+    IN IDDepartmentParent varchar
+    IN NamaDepartment varchar
+    IN DepartmentHead varchar
+    IN DepartmentSector varchar
+    IN DeskripsiDepartment varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_create  ||  IN IDKantor varchar
+    IN EmpID varchar
+    IN EmpType varchar
+    IN EmpName varchar
+    IN EmpAddress varchar
+    IN EmpDati2 varchar
+    IN EmpKodepos varchar
+    IN IDNegara varchar
+    IN NoTelp varchar
+    IN NoHp varchar
+    IN NoFax varchar
+    IN EmpEmail varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_delete  ||  IN IDKantor varchar
+    IN EmpID varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_employee_otorisasi  ||  IN IDKantor varchar
+    IN EmpID varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_type_create  ||  IN IDKantor varchar
+    IN IDType varchar
+    IN KeteranganType varchar
+    IN DeskripsiType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_type_delete  ||  IN IDKantor varchar
+    IN IDType varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_type_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_employee_type_otorisasi  ||  IN IDKantor varchar
+    IN IDType varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_type_update  ||  IN IDKantor varchar
+    IN IDType varchar
+    IN KeteranganType varchar
+    IN DeskripsiType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_employee_update  ||  IN IDKantor varchar
+    IN EmpType varchar
+    IN EmpID varchar
+    IN EmpName varchar
+    IN EmpAddress varchar
+    IN EmpDati2 varchar
+    IN EmpKodepos varchar
+    IN IDNegara varchar
+    IN NoTelp varchar
+    IN NoHp varchar
+    IN NoFax varchar
+    IN EmpEmail varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_fixed_asset_fiscal_type_create  ||  IN IDKantor varchar
+    IN FiscalTypeName varchar
+    IN DepreciationMethod int
+    IN EstimatedLife decimal
+    IN DepreciationRate decimal
+    IN DeskripsiFiscalType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+setup_fixed_asset_fiscal_type_delete  ||  IN IDKantor varchar
+    IN IDFiscalType varchar
+    IN DeleteUser varchar
+setup_fixed_asset_fiscal_type_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_fixed_asset_fiscal_type_otorisasi  ||  IN IDKantor varchar
+    IN IDFiscalType varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+setup_fixed_asset_fiscal_type_update  ||  IN IDKantor varchar
+    IN IDFiscalType varchar
+    IN FiscalTypeName varchar
+    IN DepreciationMethod int
+    IN EstimatedLife decimal
+    IN DepreciationRate decimal
+    IN DeskripsiFiscalType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+setup_fixed_asset_type_create  ||  IN IDKantor varchar
+    IN AssetTypeName varchar
+    IN IDFiscalType varchar
+    IN DeskripsiAssetType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+setup_fixed_asset_type_delete  ||  IN IDKantor varchar
+    IN IDAssetType varchar
+    IN DeleteUser varchar
+setup_fixed_asset_type_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_fixed_asset_type_otorisasi  ||  IN IDKantor varchar
+    IN IDAssetType varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+setup_fixed_asset_type_update  ||  IN IDKantor varchar
+    IN IDAssetType varchar
+    IN AssetTypeName varchar
+    IN IDFiscalType varchar
+    IN DeskripsiAssetType varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+setup_gl_master_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNumber varchar
+    IN FlagData int
+    IN Tanggal date
+    IN Nominal decimal
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+setup_gl_master_balance_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNumber varchar
+    IN FlagData int
+setup_gl_master_balance_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNumber varchar
+    IN FlagData int
+setup_gl_master_create  ||  IN IDKantor varchar
+    IN AccountClass varchar
+    IN AccountNoParent varchar
+    IN AccountNumber varchar
+    IN AccountName varchar
+    IN NormalBalance varchar
+    IN GLValue varchar
+    IN AccountFlag varchar
+    IN GLDeskripsi varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_gl_master_delete  ||  IN IDKantor varchar
+    IN AccountNumber varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_gl_master_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_gl_master_otorisasi  ||  IN IDKantor varchar
+    IN AccountNumber varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_gl_master_update  ||  IN IDKantor varchar
+    IN RegNumber int
+    IN AccountClass varchar
+    IN AccountNoParent varchar
+    IN AccountNumber varchar
+    IN AccountName varchar
+    IN NormalBalance varchar
+    IN GLValue varchar
+    IN AccountFlag varchar
+    IN GLDeskripsi varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_category_create  ||  IN IDKantor varchar
+    IN KodeItemCategory varchar
+    IN KodeSubCategory varchar
+    IN KeteranganCategory varchar
+    IN DeskripsiItemCategory varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_category_delete  ||  IN IDKantor varchar
+    IN KodeItemCategory varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_category_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_item_category_otorisasi  ||  IN IDKantor varchar
+    IN KodeItemCategory varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_category_update  ||  IN IDKantor varchar
+    IN KodeItemCategory varchar
+    IN KodeSubCategory varchar
+    IN KeteranganCategory varchar
+    IN DeskripsiItemCategory varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_unit_create  ||  IN IDKantor varchar
+    IN KodeItemUnit varchar
+    IN KeteranganItemUnit varchar
+    IN DeskripsiItemUnit varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_unit_delete  ||  IN IDKantor varchar
+    IN KodeItemUnit varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_unit_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_item_unit_otorisasi  ||  IN IDKantor varchar
+    IN KodeItemUnit varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_item_unit_update  ||  IN IDKantor varchar
+    IN KodeItemUnit varchar
+    IN KeteranganItemUnit varchar
+    IN DeskripsiItemUnit varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_kantor_create  ||  IN IDKantor varchar
+    IN IDCabangInduk varchar
+    IN NamaKantor varchar
+    IN AlamatKantor varchar
+    IN Dati2Kantor varchar
+    IN KodeposKantor varchar
+    IN IDNegara varchar
+    IN NPWPKantor varchar
+    IN NoTelp varchar
+    IN NoHp varchar
+    IN NoFax varchar
+    IN EmailKantor varchar
+    IN NamaKepalaCabang varchar
+    IN StatusAktif int
+    IN TglAktif date
+    IN TglNonAktif date
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_kantor_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_kantor_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_kantor_gl_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN GLRAKAktiva varchar
+    IN GLRAKPasiva varchar
+    IN GLOpeningBalance varchar
+    IN GLAdvanceTax varchar
+    IN GLIncomingTax varchar
+    IN GLEstimatedTax varchar
+    IN GLIncomeCurrentYear varchar
+    IN GLIncomeLastYear varchar
+setup_kantor_gl_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+setup_kantor_gl_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+setup_kantor_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_kantor_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDCabangInduk varchar
+    IN NamaKantor varchar
+    IN AlamatKantor varchar
+    IN Dati2Kantor varchar
+    IN KodeposKantor varchar
+    IN IDNegara varchar
+    IN NPWPKantor varchar
+    IN NoTelp varchar
+    IN NoHp varchar
+    IN NoFax varchar
+    IN EmailKantor varchar
+    IN NamaKepalaCabang varchar
+    IN StatusAktif int
+    IN TglAktif date
+    IN TglNonAktif date
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_opening_balance_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN AccountNo varchar
+    IN Balance decimal
+setup_references_create  ||  IN IDKantor varchar
+    IN InventoryCostingMethod varchar
+    IN CurrencyCode varchar
+    IN AccOpeningBalance varchar
+    IN AccOpeningBalanceName varchar
+    IN AccretainedEarning varchar
+    IN AccretainedEarningName varchar
+    IN AccEarningCurrentYear varchar
+    IN AccEarningCurrentYearName varchar
+    IN AccEarningLastYear varchar
+    IN AccEarningLastYearName varchar
+    IN AccAssetinterffice varchar
+    IN AccassetinterofficeName varchar
+    IN Accliabilityinteroffice varchar
+    IN AccliabilityinterofficeName varchar
+    IN Taxationincome varchar
+    IN TaxationincomeName varchar
+    IN AccAdvanceTax varchar
+    IN AccAdvanceTaxName varchar
+    IN AccEstimateTax varchar
+    IN AccEstimateTaxName varchar
+    IN Accpayable varchar
+    IN AccpayableName varchar
+    IN Accreceivable varchar
+    IN AccreceivableName varchar
+    IN Accadvancepurchase varchar
+    IN AccadvancepurchaseName varchar
+    IN Accadvancesales varchar
+    IN AccadvancesalesName varchar
+    IN Accsalesdiscount varchar
+    IN AccsalesdiscountName varchar
+    IN Accrealizedgainorloss varchar
+    IN AccrealizedgainorlossName varchar
+    IN Accunrealizedgainorloss varchar
+    IN AccunrealizedgainorlossName varchar
+    IN Accfixedassets varchar
+    IN AccfixedassetsName varchar
+    IN Accaccmulateddepreciation varchar
+    IN AccaccmulateddepreciationName varchar
+    IN Accdepreciationexpense varchar
+    IN AccdepreciationexpenseName varchar
+    IN Accproductionexpense varchar
+    IN AccproductionexpenseName varchar
+    IN Accworkinprocess varchar
+    IN AccworkinprocessName varchar
+    IN Accvariance varchar
+    IN AccvarianceName varchar
+    IN Acclabourcostexpense varchar
+    IN AcclabourcostexpenseName varchar
+    IN Accprojectinprocess varchar
+    IN AccprojectinprocessName varchar
+    IN Accprojectadvancedrevenue varchar
+    IN AccprojectadvancedrevenueName varchar
+    IN Accprojectrevenue varchar
+    IN AccprojectrevenueName varchar
+    IN Acccostofprojectsold varchar
+    IN AcccostofprojectsoldName varchar
+    IN Accjobcosting varchar
+    IN AccjobcostingName varchar
+    IN Acciteminventory varchar
+    IN AcciteminventoryName varchar
+    IN Accitemsales varchar
+    IN AccitemsalesName varchar
+    IN Accsalesreturn varchar
+    IN AccsalesreturnName varchar
+    IN Accitemdiscount varchar
+    IN AccitemdiscountName varchar
+    IN Accitemgoodsintransit varchar
+    IN AccitemgoodsintransitName varchar
+    IN Accitemcogs varchar
+    IN AccitemcogsName varchar
+    IN Accitempurchasereturn varchar
+    IN AccitempurchasereturnName varchar
+    IN Accitemexpense varchar
+    IN AccitemexpenseName varchar
+    IN Accitemunbilledgoods varchar
+    IN AccitemunbilledgoodsName varchar
+    IN AccitemAdministrative varchar
+    IN AccitemAdministrativeName varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN User varchar
+    OUT Proses int
+    OUT ErrMessage text
+setup_references_display  ||  IN IDKantor varchar
+setup_taxes_create  ||  IN IDKantor varchar
+    IN TaxCode varchar
+    IN TaxName varchar
+    IN TaxRate decimal
+    IN DeskripsiTaxes varchar
+    IN SalesTaxAccount varchar
+    IN PurchaseTaxAccount varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+setup_taxes_delete  ||  IN IDKantor varchar
+    IN TaxCode varchar
+    IN DeleteUser varchar
+setup_taxes_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_taxes_otorisasi  ||  IN IDKantor varchar
+    IN TaxCode varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+setup_taxes_update  ||  IN IDKantor varchar
+    IN TaxCode varchar
+    IN TaxName varchar
+    IN TaxRate decimal
+    IN DeskripsiTaxes varchar
+    IN SalesTaxAccount varchar
+    IN PurchaseTaxAccount varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+setup_terms_create  ||  IN IDKantor varchar
+    IN IDTerms varchar
+    IN TermsName varchar
+    IN IfPaidWithin int
+    IN TermsDiscount decimal
+    IN NetDueIn int
+    IN CashOnDelivery int
+    IN DeskripsiTerms varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_terms_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_terms_otorisasi  ||  IN IDKantor varchar
+    IN IDTerms varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_terms_update  ||  IN IDKantor varchar
+    IN IDTerms varchar
+    IN TermsName varchar
+    IN IfPaidWithin int
+    IN TermsDiscount decimal
+    IN NetDueIn int
+    IN CashOnDelivery int
+    IN DeskripsiTerms varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_transaksi_create  ||  IN IDKantor varchar
+    IN KeteranganTrx varchar
+    IN JenisTrx int
+    IN ModulDebit varchar
+    IN ModulCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN LimitDebit int
+    IN LimitCredit int
+    IN CetakValidasi int
+    IN CetakSlip int
+    IN NarasiTrx varchar
+    IN DeskripsiTrx varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_transaksi_delete  ||  IN IDKantor varchar
+    IN KodeTrx varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage text
+    OUT IDRegister varchar
+setup_transaksi_display  ||  IN IDKantor varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_transaksi_otorisasi  ||  IN IDKantor varchar
+    IN KodeTrx varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage text
+    OUT IDRegister varchar
+setup_transaksi_update  ||  IN IDKantor varchar
+    IN KodeTrx varchar
+    IN KeteranganTrx varchar
+    IN JenisTrx int
+    IN ModulDebit varchar
+    IN ModulCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN LimitDebit int
+    IN LimitCredit int
+    IN CetakValidasi int
+    IN CetakSlip int
+    IN NarasiTrx varchar
+    IN DeskripsiTrx varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage text
+    OUT IDRegister varchar
+setup_user_internal_block_release_user  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+setup_user_internal_change_password  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN NewPassword varchar
+    IN UpdateUser varchar
+setup_user_internal_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+    IN UserName varchar
+    IN UserPassword varchar
+    IN LimitDebit decimal
+    IN LimitCredit decimal
+    IN TotalLimitDebit decimal
+    IN TotalLimitCredit decimal
+    IN CashStatus int
+    IN CashAccount varchar
+    IN Email varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_user_internal_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN UserName varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_user_internal_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_user_internal_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN UserName varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_user_internal_privileges_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+    IN IDMenu varchar
+    IN IDOperasiData varchar
+setup_user_internal_privileges_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+setup_user_internal_privileges_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+setup_user_internal_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDDevice varchar
+    IN UserID varchar
+    IN UserName varchar
+    IN UserPassword varchar
+    IN LimitDebit decimal
+    IN LimitCredit decimal
+    IN TotalLimitDebit decimal
+    IN TotalLimitCredit decimal
+    IN CashStatus int
+    IN CashAccount varchar
+    IN Email varchar
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_warehouse_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDWarehouse varchar
+    IN WarehouseName varchar
+    IN WarehouseType varchar
+    IN WarehouseAddress varchar
+    IN IDNegara varchar
+    IN Dati2Warehouse varchar
+    IN KodeposWarehouse varchar
+    IN PersonInCharge varchar
+    IN DeskripsiWarehouse varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_warehouse_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDWarehouse varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_warehouse_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_warehouse_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDWarehouse varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_warehouse_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDWarehouse varchar
+    IN WarehouseName varchar
+    IN WarehouseType varchar
+    IN WarehouseAddress varchar
+    IN IDNegara varchar
+    IN Dati2Warehouse varchar
+    IN KodeposWarehouse varchar
+    IN PersonInCharge varchar
+    IN DeskripsiWarehouse varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_working_area_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDArea varchar
+    IN IDAreaParent varchar
+    IN NamaArea varchar
+    IN DeskripsiArea varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_working_area_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDArea varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_working_area_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+setup_working_area_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDArea varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+setup_working_area_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDArea varchar
+    IN IDAreaParent varchar
+    IN NamaArea varchar
+    IN DeskripsiArea varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+set_auto_commit  ||  IN VALUE int
+so_update_status_aktif_sq  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDSalesOrder varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+system_config_create  ||  IN IDKantor varchar
+    IN Kode varchar
+    IN Description varchar
+    IN NumVal_1 int
+    IN NumVal_2 int
+    IN TextVal_1 varchar
+    IN TextVal_2 varchar
+    IN DecimalVal_1 decimal
+    IN DecimalVal_2 decimal
+system_config_delete_all  ||  IN IDKantor varchar
+system_config_display  ||  IN IDKantor varchar
+system_config_update  ||  IN IDKantor varchar
+    IN Kode varchar
+    IN Description varchar
+    IN NumVal_1 int
+    IN NumVal_2 int
+    IN TextVal_1 varchar
+    IN TextVal_2 varchar
+    IN DecimalVal_1 decimal
+    IN DecimalVal_2 decimal
+    OUT Proses int
+    OUT ErrMessage text
+system_date_update  ||  IN IDKantor varchar
+    OUT Proses int
+    OUT ErrMessage text
+ti_update_status_aktif_rma_action  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+    OUT Proses int
+    OUT ErrMessage varchar
+ti_update_status_aktif_so_do_po_ri  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+    OUT Proses int
+    OUT ErrMessage varchar
+transaction_invoice_advance_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDAdvancePayment varchar
+    IN GrandTotal decimal
+transaction_invoice_advance_payment_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+transaction_invoice_advance_payment_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_and_advance_payment_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TransactionType varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+transaction_invoice_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+    IN IDReferenceForm varchar
+    IN ReferenceFormType varchar
+    IN TransactionInvoiceDate date
+    IN POInvoiceNumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomerAndVendor varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocument varchar
+    IN TaxTransactionType varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+transaction_invoice_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+transaction_invoice_details_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDReferenceForm varchar
+    IN ReferenceFormType varchar
+    IN IDItem varchar
+    IN Quantity decimal
+    IN Unit varchar
+    IN Price decimal
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN TotalVat decimal
+    IN TotalPrice decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+    IN IDWarehouse varchar
+    IN Sales varchar
+    IN Taxable int
+    IN TaxRate decimal
+    IN TaxCode varchar
+    IN ItemCost decimal
+    IN IsSnBatch int
+    IN SnType int
+    IN IsExpiredDate int
+transaction_invoice_details_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_details_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_details_item_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDItem varchar
+transaction_invoice_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TransactionType varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+transaction_invoice_item_details_sn_batch_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDItem varchar
+    IN SerialNumber varchar
+    IN Quantity decimal
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+transaction_invoice_item_details_sn_batch_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDItem varchar
+transaction_invoice_item_details_sn_batch_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDItem varchar
+transaction_invoice_other_fees_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN IDReferenceForm varchar
+    IN ReferenceFormType varchar
+    IN GlAccount varchar
+    IN GlAccountName varchar
+    IN Price decimal
+    IN IDDepartment varchar
+    IN IDProject varchar
+    IN Information varchar
+transaction_invoice_other_fees_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_other_fees_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TransactionType int
+    IN IDTransactionInvoice varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+transaction_invoice_payment_receipt_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+transaction_invoice_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    IN TransactionType int
+    IN IDReferenceForm varchar
+    IN ReferenceFormType varchar
+    IN TransactionInvoiceDate date
+    IN POInvoiceNumber varchar
+    IN ShipmentDate date
+    IN ShipmentVia varchar
+    IN Fob varchar
+    IN IDCustomerAndVendor varchar
+    IN PaymentType varchar
+    IN Address varchar
+    IN AddressQuote varchar
+    IN DiscountPercent decimal
+    IN DiscountDecimal decimal
+    IN Vat int
+    IN IncludePPN int
+    IN TaxDocument varchar
+    IN TaxTransactionType varchar
+    IN TaxInvoiceDate date
+    IN TaxInvoiceNo varchar
+    IN TotalItem decimal
+    IN TotalCost decimal
+    IN SubTotal decimal
+    IN TotalVat decimal
+    IN GrandTotal decimal
+    IN Deskripsi varchar
+    IN StatusAktif int
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+transaksi_authorize_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN NomorPackage varchar
+    IN StatusTransaksi int
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_bank_account_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_bank_account_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_bank_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN NomorRekening varchar
+    IN DebitCredit char
+    IN NominalTransaksi decimal
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_cash_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_customer_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_customer_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_delivery_order_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_delivery_order_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_department_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_department_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_expense_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_expense_payment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_changes_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_changes_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_disposition_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_disposition_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_fixed_assets_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN IDFixedAsset varchar
+    IN DebitCredit char
+    IN NominalTransaksi decimal
+    IN KeyParam varchar
+    IN CodeParam varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_general_entries_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_gl_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_gl_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_gl_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN GLAccount varchar
+    IN DebitCredit char
+    IN NominalTransaksi decimal
+    OUT Proses int
+    OUT ErrMessage text
+transaksi_inter_branch_office_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_inventory_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN Account varchar
+    IN IDItem varchar
+    IN DebitCredit char
+    IN NominalTransaksi decimal
+    IN Quantity decimal
+    IN Price decimal
+    IN IDWarehouse varchar
+    IN KeteranganTransaksi varchar
+    IN KeyParam varchar
+    IN CodeParam varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_adjustment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_adjustment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_transfer_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_item_transfer_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_kas_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN DebitCredit char
+    IN NominalTransaksi decimal
+    IN DokumenTransaksi varchar
+    IN KeyParam varchar
+    IN CodeParam varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_laba_rugi_tahun_lalu  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserId varchar
+    IN TanggalTransaksi date
+    OUT Proses tinyint
+    OUT ErrMessage text
+transaksi_material_in_used_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_material_in_used_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_non_cash_puchase_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_non_cash_sales_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN KodeTransaksi varchar
+    IN NomorRekeningDebit varchar
+    IN NomorRekeningCredit varchar
+    IN AccDebit varchar
+    IN AccCredit varchar
+    IN DokumenTransaksi varchar
+    IN NominalTransaksi decimal
+    IN StatusTransaksi int
+    IN KeteranganTransaksi varchar
+    IN NomorPackage varchar
+    IN NomorPackageReverse varchar
+    IN FlagStatus int
+    IN KeyParam varchar
+    IN CodeParam varchar
+    IN TextParam_1 varchar
+    IN TextParam_2 varchar
+    IN TextParam_3 varchar
+    IN TextParam_4 varchar
+    IN TextParam_5 varchar
+    IN TextParam_6 varchar
+    IN NumParam_1 decimal
+    IN NumParam_2 decimal
+    IN NumParam_3 decimal
+    IN NumParam_4 decimal
+    IN NumParam_5 decimal
+    IN NumParam_6 decimal
+    IN CreateUser varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_ot_accrued_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN TanggalTransaksi date
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    IN AccountType varchar
+    IN AccountNo varchar
+    IN Amount decimal
+    IN KeteranganTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_project_control_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProject varchar
+    IN DebitCredit varchar
+    IN ItemType int
+    IN IDItemFee varchar
+    IN ItemUnit varchar
+    IN Quantity decimal
+    IN Total decimal
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_project_ending_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_project_ending_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_project_invoice_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_project_invoice_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_advance_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_advance_payment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_invoice_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_invoice_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_return_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_purchase_return_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_receive_item_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_receive_item_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_reverse_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserId varchar
+    IN NomorPackage varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_rma_action_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_rma_action_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_advance_payment_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_advance_payment_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_invoice_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_invoice_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_return_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_sales_return_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_vendor_opening_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+transaksi_vendor_opening_balance_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserID varchar
+    IN DokumenTransaksi varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+tr_update_status_aktif_ap  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDAdvancePayment varchar
+    OUT Proses int
+    OUT ErrMessage text
+tr_update_status_aktif_pi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDProjectInvoice varchar
+    OUT Proses int
+    OUT ErrMessage text
+tr_update_status_aktif_ti_so_po  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDTransactionInvoice varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+update_item_qty_by_sn_batch  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDItem varchar
+    IN TanggalTransaksi date
+    IN SerialNumber varchar
+    IN ExpiredDate date
+    IN IDWarehouse varchar
+    IN Qty decimal
+    IN DebitCredit char
+    OUT Proses int
+    OUT ErrMessage text
+update_next_working_day  ||  IN IDKantor varchar
+    OUT Proses int
+    OUT Message text
+user_internal_login  ||  IN IDKantor varchar
+    IN UserName varchar
+    IN UserPassword varchar
+    IN UserDevice varchar
+user_internal_login_info  ||  IN IDKantor varchar
+    IN UserName varchar
+    IN UserPassword varchar
+    IN UserDevice varchar
+user_internal_privileges_get_act  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN UserDevice varchar
+    IN UserID varchar
+    IN IDMenu varchar
+vendor_balance_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN TanggalTrx date
+    IN FlagData int
+    IN NoTrx varchar
+    IN IDTerms varchar
+    IN NominalTrx decimal
+    IN KeteranganTrx varchar
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+vendor_balance_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN FlagData int
+vendor_balance_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+vendor_bank_account_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN BankID varchar
+    IN AccountNo varchar
+    IN AccountName varchar
+vendor_bank_account_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_bank_account_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_contact_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN NamaIdentitas varchar
+    IN JabatanContact varchar
+    IN NoTelpKantor1 varchar
+    IN Ext1 varchar
+    IN NoTelpKantor2 varchar
+    IN Ext2 varchar
+    IN NoTelp varchar
+    IN NoHP varchar
+    IN NoFax varchar
+    IN AlamatEmail varchar
+vendor_contact_delete_all  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_contact_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_create  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN NamaVendor varchar
+    IN AlamatVendor varchar
+    IN Dati2Vendor varchar
+    IN KodeposVendor varchar
+    IN IDNegara varchar
+    IN NoTelp varchar
+    IN NoHP varchar
+    IN NoFax varchar
+    IN EmailVendor varchar
+    IN ContactPerson varchar
+    IN WebpageVendor varchar
+    IN DefaultCurrency varchar
+    IN DeskripsiVendor varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN CreateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+vendor_delete  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN DeleteUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+vendor_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN FieldName1 varchar
+    IN FieldName2 varchar
+    IN FieldName3 varchar
+    IN SearchData1 varchar
+    IN SearchData2 varchar
+    IN SearchData3 varchar
+vendor_otorisasi  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN StatusOtorisasi int
+    IN OtorisasiUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar
+vendor_taxes_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_taxes_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN TaxCode varchar
+    IN TaxNo varchar
+    IN PKPNo varchar
+    IN TaxType varchar
+    IN FlagTaxIncluded int
+vendor_terms_display  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+vendor_terms_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN IDTerms varchar
+vendor_update  ||  IN IDKantor varchar
+    IN IDCabang varchar
+    IN IDVendor varchar
+    IN NamaVendor varchar
+    IN AlamatVendor varchar
+    IN Dati2Vendor varchar
+    IN KodeposVendor varchar
+    IN IDNegara varchar
+    IN NoTelp varchar
+    IN NoHP varchar
+    IN NoFax varchar
+    IN EmailVendor varchar
+    IN ContactPerson varchar
+    IN WebpageVendor varchar
+    IN DefaultCurrency varchar
+    IN DeskripsiVendor varchar
+    IN StatusAktif int
+    IN LokasiLongitude varchar
+    IN LokasiLatitude varchar
+    IN UpdateUser varchar
+    OUT Proses int
+    OUT ErrMessage varchar
+    OUT IDRegister varchar

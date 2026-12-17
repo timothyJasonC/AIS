@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Biru referensi AIS Web (sidebar pill aktif, link, tombol utama) */
+@theme {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+}
+
+html, body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  @apply bg-slate-100 text-slate-900 antialiased;
+}
+
+/* App shell: the off-canvas drawer lives off-screen on mobile; keep the page
+   from gaining a horizontal scrollbar because of it. */
+@media (max-width: 1023px) {
+  body {
+    overflow-x: hidden;
+  }
+}
+
+/* Scrollbar modern: tipis kayak garis doang, track transparan — dipakai di
+   tab bar / area scroll horizontal biar ga norak kayak scrollbar default OS. */
+.thin-scroll {
+  scrollbar-width: thin; /* Firefox */
+  scrollbar-color: #cbd5e1 transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  height: 3px;
+  width: 3px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+/* Sidebar-nya dark, jadi thumb-nya pake slate gelap biar kalem, bukan putih norak */
+aside .thin-scroll {
+  scrollbar-color: #475569 transparent;
+}
+aside .thin-scroll::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+aside .thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  aside,
+  aside * {
+    transition-duration: 0.01ms !important;
+  }
+}
