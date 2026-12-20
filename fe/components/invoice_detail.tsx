@@ -19,7 +19,7 @@ import {
 import { api } from "@/lib/api";
 import { useModuleLevel } from "@/lib/access";
 import { confirmAction } from "@/components/confirm";
-import { DocForm, applyLineMath, mapSourceLine, money } from "@/components/doc";
+import { DocForm, applyLineMath, mapSourceLine, money, srcValue } from "@/components/doc";
 import { JournalSelect } from "@/components/journal";
 import { SearchSelect } from "@/components/search_select";
 import { salesInvoiceSpec, purchaseInvoiceSpec, type InvoiceDocSpec } from "@/components/invoice_specs";
@@ -193,8 +193,10 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
     const dp = num(values.DiscountPercent);
     const disc = dp > 0 ? money((subtotal * dp) / 100) : num(values.DiscountDecimal);
     const vat = money(details.reduce((s, d) => s + num(d.total_vat), 0));
+    // include_ppn = PPN ditagihkan ke customer (semantik 2026-12-19, sama
+    // dengan BE _recalc_totals): dicentang → PPN naik ke grand total.
     const inclusive = Number(values.IncludePPN ?? 0) === 1;
-    const grand = Math.max(money(subtotal - disc + (inclusive ? 0 : vat)), 0);
+    const grand = Math.max(money(subtotal - disc + (inclusive ? vat : 0)), 0);
     const paid = num(header?.total_paid);
     const remaining = Math.max(money(grand - paid), 0);
     const pct = grand > 0 ? Math.min(Math.round((paid / grand) * 100), 100) : 0;
@@ -303,8 +305,9 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
   function openEditLine(d: any) {
     const init: Record<string, string> = {};
     for (const f of spec.detailFields) {
-      const v = d[f.key] ?? d[f.dataKey ?? spKeyToCol(f.key)];
-      if (v !== undefined && v !== null) init[f.key] = String(v);
+      // lookup longgar (warehouse <-> id_warehouse), sama seperti doc_detail
+      const v = srcValue(d, f);
+      if (v !== null) init[f.key] = v;
     }
     setEditItem(String(d.id_item ?? ""));
     setLineValues(init);
@@ -313,6 +316,17 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
   }
 
   async function saveLine() {
+    // sama seperti doc_detail.addDetail (sesi 2026-12-18): field wajib harus
+    // terisi sebelum POST baris baru, supaya BE tidak kena NotNullViolation
+    if (!editItem) {
+      const missing = spec.detailFields.filter(
+        (f) => f.required && (lineValues[f.key] ?? "").trim() === "",
+      );
+      if (missing.length) {
+        setError(`Isi dulu field wajib: ${missing.map((f) => f.label).join(", ")}.`);
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     try {
@@ -725,12 +739,13 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
                     <th className="w-20 py-2 pr-2 text-right font-medium">Diskon</th>
                     <th className="w-24 py-2 pr-2 text-right font-medium">PPN (Rp)</th>
                     <th className="w-28 py-2 pr-2 text-right font-medium">Subtotal (Rp)</th>
+                    <th className="w-28 py-2 pr-2 text-right font-medium">Cost / HPP (Rp)</th>
                     {editable && <th className="w-16 py-2 font-medium">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {details.length === 0 && (
-                    <tr><td colSpan={editable ? 9 : 8} className="py-8 text-center text-slate-400">Belum ada item. Klik "Tambah Item" untuk menambahkan.</td></tr>
+                    <tr><td colSpan={editable ? 10 : 9} className="py-8 text-center text-slate-400">Belum ada item. Klik "Tambah Item" untuk menambahkan.</td></tr>
                   )}
                   {details.map((d, i) => (
                     <tr key={d.id_item ?? i} className="border-b border-slate-100 last:border-0">
@@ -750,6 +765,7 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
                       </td>
                       <td className="py-2.5 pr-2 text-right tabular-nums text-slate-500">{num(d.total_vat) > 0 ? rp(num(d.total_vat)) : "-"}</td>
                       <td className="py-2.5 pr-2 text-right font-medium tabular-nums">{rp(num(d.total_price))}</td>
+                      <td className="py-2.5 pr-2 text-right tabular-nums text-slate-500">{num(d.item_cost) > 0 ? rp(num(d.item_cost)) : "-"}</td>
                       {editable && (
                         <td className="py-2.5">
                           <span className="flex items-center gap-2">
@@ -767,6 +783,7 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
                       <td colSpan={6} className="py-2.5 pl-2">Total</td>
                       <td className="py-2.5 pr-2 text-right tabular-nums">{rp(summary.vat)}</td>
                       <td className="py-2.5 pr-2 text-right tabular-nums">{rp(summary.lines)}</td>
+                      <td className="py-2.5 pr-2 text-right tabular-nums">{rp(summary.hpp)}</td>
                       {editable && <td />}
                     </tr>
                   </tfoot>
@@ -798,6 +815,7 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
                       {formatCell(d.quantity, "quantity")} {d.nama_unit || d.unit || ""} × Rp {rp(num(d.price))}
                       {num(d.discount_percent) > 0 && <span className="block text-xs">Diskon {rp(num(d.discount_percent))}%</span>}
                       {num(d.total_vat) > 0 && <span className="block text-xs">PPN Rp {rp(num(d.total_vat))}</span>}
+                      {num(d.item_cost) > 0 && <span className="block text-xs">HPP Rp {rp(num(d.item_cost))}</span>}
                     </span>
                     <span className="font-semibold tabular-nums text-slate-800">Rp {rp(num(d.total_price))}</span>
                   </div>
@@ -932,7 +950,7 @@ export function InvoiceDetailView({ kind, id }: { kind: "sales" | "purchase"; id
                 </div>
               )}
               <div className="flex justify-between gap-3">
-                <span className="text-slate-500">PPN{num(values.Vat) > 0 ? ` ${rp(num(values.Vat))}%` : ""}{summary.inclusive ? " (inkl.)" : ""}</span>
+                <span className="text-slate-500">PPN{num(values.Vat) > 0 ? ` ${rp(num(values.Vat))}%` : ""}{summary.inclusive ? " (ditagihkan)" : summary.vat > 0 ? " (tidak ditagihkan)" : ""}</span>
                 <span className="tabular-nums text-slate-700">Rp {rp(summary.vat)}</span>
               </div>
               <div className="flex items-center justify-between gap-3 rounded-md bg-brand-50 px-3 py-2.5">

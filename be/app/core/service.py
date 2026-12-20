@@ -408,6 +408,18 @@ async def add_detail(session, table: str, id_col: str, ident: str, values: dict,
     clean.setdefault("id_kantor", kantor)
     if "id_cabang" in tbl.c:
         clean.setdefault("id_cabang", cabang)
+    # Guard BEFORE the INSERT: NOT NULL columns without a DB default must carry
+    # a value. Without this a body that only fills, say, `warehouse` reaches
+    # asyncpg and surfaces as a raw NotNullViolation dump ("null value in
+    # column id_item ...") mislabelled kode/data duplikat by the handler below.
+    missing = [
+        col.name for col in tbl.c
+        if not col.nullable and col.default is None and col.server_default is None
+        and (clean.get(col.name) is None
+             or (isinstance(clean.get(col.name), str) and not clean[col.name].strip()))
+    ]
+    if missing:
+        raise ApiLogicError(f"kolom wajib belum diisi: {', '.join(missing)}")
     try:
         await session.execute(insert(tbl).values(**clean))
     except IntegrityError as e:
@@ -415,7 +427,10 @@ async def add_detail(session, table: str, id_col: str, ident: str, values: dict,
         # would never see it. Common here: the id collides with a soft-deleted
         # row (status_data=0) that still holds the PK.
         await session.rollback()
-        raise ApiLogicError(f"kode/data duplikat: {getattr(e.orig, 'as_string', lambda: str(e))()}") from e
+        detail = getattr(e.orig, "as_string", lambda: str(e))()
+        if getattr(e.orig, "sqlstate", "") == "23502":  # not_null_violation
+            raise ApiLogicError(f"kolom wajib kosong: {detail}") from e
+        raise ApiLogicError(f"kode/data duplikat: {detail}") from e
     return clean
 
 

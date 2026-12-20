@@ -15,6 +15,12 @@ the system.
 Enforcement lives in main.py's HTTP middleware (path prefix -> module, HTTP
 verb -> level) plus per-entity checks inside routers/io.py, where the entity
 is a query/body parameter rather than a path prefix.
+
+Exception (QA2 2026-12-18): READ on /setup/* is implied by membership in any
+module — setup masters are the picker reference data for every transaction
+form (warehouse/unit/department/GL...), so a purchase-only user must be able
+to list them. Setup writes/authorize and the per-entity IO guard keep the
+full ladder; the FE setup pages stay cosmetically gated by the setup level.
 """
 from __future__ import annotations
 

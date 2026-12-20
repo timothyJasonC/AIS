@@ -5,6 +5,12 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:800
 const TOKEN_KEY = "median_token";
 export const USER_KEY = "median_user";
 
+// ngrok free shows an interstitial warning page on browser-like GETs unless
+// this header is sent BY THE CLIENT (agent-side header injection runs after
+// that check, so it can't help). Harmless to always send: the extra custom
+// header costs no CORS preflight because Authorization already forces one.
+const NGROK_SKIP_WARN: Record<string, string> = { "ngrok-skip-browser-warning": "true" };
+
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem(TOKEN_KEY);
@@ -48,7 +54,7 @@ export async function api<T = any>(
     const s = qs.toString();
     if (s) url += `?${s}`;
   }
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...NGROK_SKIP_WARN };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -94,7 +100,7 @@ export async function apiBlob(
     const s = qs.toString();
     if (s) url += `?${s}`;
   }
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...NGROK_SKIP_WARN };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -121,7 +127,7 @@ export async function apiBlob(
 // handling as api(); FormData body — the browser sets the multipart boundary.
 export async function apiUpload(path: string, form: FormData): Promise<any> {
   const token = getToken();
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...NGROK_SKIP_WARN };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_BASE}/api${path}`, {
     method: "POST", headers, body: form, cache: "no-store",

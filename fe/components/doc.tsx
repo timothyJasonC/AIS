@@ -95,8 +95,9 @@ export interface ChainSource {
 
 // Resolve the source row's column for a destination FieldDef — try the declared
 // dataKey, the keymap column, then relaxed variants (id_warehouse <-> warehouse
-// differ between legacy detail tables).
-function srcValue(src: any, f: FieldDef, extraCols: string[] = []): string | null {
+// differ between legacy detail tables). Dipakai juga untuk prefill form edit
+// baris/header (doc_detail, invoice_detail) dengan masalah key yang sama.
+export function srcValue(src: any, f: FieldDef, extraCols: string[] = []): string | null {
   const guessed = [
     ...extraCols,
     f.dataKey,

@@ -57,6 +57,7 @@ export function SearchSelect({
   const [options, setOptions] = useState<RowOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false); // distinguishes "hint" from "Tidak ditemukan"
+  const [fetchError, setFetchError] = useState(""); // fetch failure != empty result (QA2: 403 looked like "Tidak ditemukan")
   const [highlight, setHighlight] = useState(0);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -102,6 +103,7 @@ export function SearchSelect({
   const doFetch = async (q: string) => {
     const my = ++seq.current;
     setLoading(true);
+    setFetchError("");
     try {
       const data = await api(fetchPath, {
         query: { field2: "AllAktif", ...extraQuery, q1: q, page: 1, page_size: pageSize },
@@ -110,10 +112,13 @@ export function SearchSelect({
       setOptions(mapRows(data.rows));
       setSearched(true);
       setHighlight(0);
-    } catch {
+    } catch (e: any) {
       if (my === seq.current) {
         setOptions([]);
         setSearched(true);
+        // surface WHY the list is empty (403 module ACL, network, ...) instead
+        // of a bare "Tidak ditemukan" that reads like "no such master data"
+        setFetchError(e?.message || "Gagal memuat daftar");
       }
     } finally {
       if (my === seq.current) setLoading(false);
@@ -319,8 +324,8 @@ export function SearchSelect({
             </div>
           )}
           {!loading && options.length === 0 && (
-            <div className="px-3 py-3 text-sm text-slate-400">
-              {searched ? "Tidak ditemukan" : "Ketik untuk mencari…"}
+            <div className={`px-3 py-3 text-sm ${fetchError ? "text-red-600" : "text-slate-400"}`}>
+              {fetchError || (searched ? "Tidak ditemukan" : "Ketik untuk mencari…")}
             </div>
           )}
           {options.map((opt, i) => {

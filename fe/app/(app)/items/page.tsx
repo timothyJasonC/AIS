@@ -20,7 +20,7 @@ export default function ItemsPage() {
         { key: "keterangan_item_type", label: "Tipe" },
         { key: "item_unit", label: "Unit" },
         { key: "nama_department", label: "Department" },
-        { key: "warehouse_name", label: "Warehouse" },
+        { key: "warehouse_name", label: "Gudang Default" },
         {
           key: "current_qty", label: "Stok", className: "text-right",
           render: (r: any) => (String(r.item_type ?? "") === "2" || String(r.item_type ?? "") === "3" ? "—" : new Intl.NumberFormat("id-ID").format(Number(r.current_qty ?? 0))),

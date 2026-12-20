@@ -16,7 +16,7 @@ import { Button, Field, Input, StatusBadges, formatCell } from "@/components/ui"
 import { spKeyToCol } from "@/components/crud";
 import { SearchSelect } from "@/components/search_select";
 import {
-  DocForm, applyLineMath, chainSourcePath, copyChainDetails, money, type DocConfig,
+  DocForm, applyLineMath, chainSourcePath, copyChainDetails, money, srcValue, type DocConfig,
 } from "@/components/doc";
 
 const noHeaderAcct = (r: any) => !Number(r.header_status ?? 0);
@@ -108,8 +108,10 @@ export function DocDetailView({
     setHeader(full);
     const init: Record<string, string> = {};
     for (const f of headerFields) {
-      const v = full[f.key] ?? full[f.dataKey ?? spKeyToCol(f.key)];
-      if (v !== undefined && v !== null) init[f.key] = String(v);
+      // srcValue = lookup longgar: kolom gudang legacy beda-beda namanya
+      // (item_transfer.warehouse_from vs IDWarehouseFrom -> id_warehouse_from)
+      const v = srcValue(full, f);
+      if (v !== null) init[f.key] = v;
       if (f.type === "checkbox") init[f.key] = String(Number(v ?? 1));
     }
     setValues(init);
@@ -189,6 +191,16 @@ export function DocDetailView({
   }
 
   async function addDetail() {
+    // field wajib (tanda * di form) harus terisi sebelum POST — tanpa ini,
+    // klik "Tambah Detail" dengan Item kosong tapi Warehouse sudah terisi
+    // mengirim baris tanpa id_item -> NotNullViolation di BE (sesi 2026-12-18)
+    const missing = detailFields.filter(
+      (f) => f.required && (detailValues[f.key] ?? "").trim() === "",
+    );
+    if (missing.length) {
+      setError(`Isi dulu field wajib detail: ${missing.map((f) => f.label).join(", ")}.`);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -213,8 +225,11 @@ export function DocDetailView({
   function startEditDetail(d: any) {
     const init: Record<string, string> = {};
     for (const f of detailFields) {
-      const v = d[f.key] ?? d[f.dataKey ?? spKeyToCol(f.key)];
-      if (v !== undefined && v !== null) init[f.key] = String(v);
+      // srcValue: field IDWarehouse ternyata tersimpan di kolom `warehouse`
+      // (legacy naming) — tanpa lookup longgar ini form edit selalu terbuka
+      // dengan gudang kosong walau DB-nya sudah terisi (bug 2026-12-18).
+      const v = srcValue(d, f);
+      if (v !== null) init[f.key] = v;
     }
     setDetailValues(init);
     setEditItem(String(d.id_item ?? ""));
@@ -364,9 +379,11 @@ export function DocDetailView({
     }
     try {
       const res = await api(`${apiPath}/${encodeURIComponent(id)}/authorize`, { method: "POST", body: { status } });
-      // stay on the record page (URL tetap) — form terkunci/terbuka sesuai status
-      setNotice(res?.message || (status === 1 ? "Dokumen diautorisasi." : "Otorisasi dibatalkan."));
+      // stay on the record page (URL tetap) — form terkunci/terbuka sesuai status.
+      // load() dulu baru setNotice: load() meng-clear notice (setNotice("")),
+      // jadi kalau notice di-set sebelum reload pesannya langsung terhapus.
       await load();
+      setNotice(res?.message || (status === 1 ? "Dokumen diautorisasi." : "Otorisasi dibatalkan."));
     } catch (e: any) {
       setError(e.message);
     }

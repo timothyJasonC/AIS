@@ -308,6 +308,12 @@ async def _decorate_details(session, rows: list[dict], kantor: str) -> list[dict
     analytics = await _map(session, "analytic_account", "id_analytic_account",
                            "nama_analytic_account", kantor) \
         if "id_analytic_account" in keys else {}
+    # FE grids read `nama_warehouse`, but the column itself is `warehouse` on
+    # DO/RI/invoice details and `id_warehouse` on the returns — previously only
+    # _detail_wh (header lists) decorated it, so a detail grid's Warehouse cell
+    # stayed blank even after a successful save ("edit warehouse ga update").
+    # '' = CENTRE, the same display rule as core/stock.py.
+    whs = await _map_wh(session, kantor) if ("warehouse" in keys or "id_warehouse" in keys) else {}
     for row in rows:
         if "id_item" in row:
             row.setdefault("nama_item", items.get(str(row.get("id_item") or "")))
@@ -317,7 +323,36 @@ async def _decorate_details(session, rows: list[dict], kantor: str) -> list[dict
             row["nama_department"] = depts.get(str(row.get("id_department") or ""))
         if "id_analytic_account" in row:
             row["nama_analytic_account"] = analytics.get(str(row.get("id_analytic_account") or ""))
+        if whs and ("warehouse" in row or "id_warehouse" in row):
+            wh = str(row.get("warehouse") or row.get("id_warehouse") or "")
+            row.setdefault("nama_warehouse", whs.get(wh) or ("CENTRE" if not wh else wh))
     return rows
+
+
+async def _default_line_warehouse(session, spec: DocSpec, values: dict, kantor: str) -> None:
+    """Baris dokumen stok (DO/RI/return) yang gudangnya kosong ikut gudang
+    default master item (item.id_warehouse). Salinan chain dari SO/PO tidak
+    membawa gudang kalau baris sumbernya kosong, dan baris tanpa gudang
+    mem-post ke bucket CENTRE ('' warehouse) yang biasanya tidak punya stok —
+    otorisasi mati di "stok ... di gudang 'CENTRE' tidak cukup". Field gudang
+    di form tetap bisa dipilih manual untuk alokasi ke gudang lain."""
+    sdoc = STOCK_DOCS.get(spec.table)
+    if not sdoc or not sdoc.spec.wh_col:
+        return
+    wh_col = sdoc.spec.wh_col
+    if str(values.get(wh_col) or "").strip():
+        return
+    item_id = str(values.get("id_item") or "").strip()
+    if not item_id:
+        return
+    if wh_col not in (await get_table(spec.details_table)).c:
+        return
+    it = await get_table("item")
+    default_wh = (await session.execute(
+        select(it.c.id_warehouse).where(it.c.id_kantor == kantor, it.c.id_item == item_id)
+    )).scalar()
+    if default_wh:
+        values[wh_col] = str(default_wh).strip()
 
 
 async def _bump_po_received(session, values: dict) -> None:
@@ -584,6 +619,12 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             kantor, cabang = ctx(user)
             await _require_mutable_header(session, spec, row_id, kantor, cabang)
             values = await map_payload(body, spec.details_table, None)
+            await _default_line_warehouse(session, spec, values, kantor)
+            if not values.get("item_cost"):
+                cost = await _invoice_line_cost(session, spec, kantor, cabang,
+                                                values.get("id_item"), values.get("quantity"))
+                if cost is not None:
+                    values["item_cost"] = cost
             await add_detail(session, spec.details_table, spec.id_col, row_id, values, user,
                              defaults=spec.detail_defaults or None)
             if spec.po_received_sync:
@@ -641,6 +682,14 @@ def register_doc(router: APIRouter, path: str, spec: DocSpec) -> None:
             values.pop("id_item", None)  # key stays — edit values only
             from .service import _coerce_values
             clean = _coerce_values(tbl, {k: v for k, v in values.items() if k in tbl.c})
+            # cost masih kosong + qty berubah -> HPP ikut qty baru (cost manual
+            # yang sudah terisi tidak disentuh)
+            if "item_cost" not in clean and not float(getattr(old, "item_cost", 0) or 0):
+                cost = await _invoice_line_cost(
+                    session, spec, kantor, cabang, item_id,
+                    clean.get("quantity", getattr(old, "quantity", 0)))
+                if cost is not None:
+                    clean["item_cost"] = cost
             if clean:
                 await session.execute(update(tbl).where(*conds).values(**clean))
             if spec.po_received_sync:
@@ -826,7 +875,10 @@ def _invoice_legs(h: dict, acc: AccountCtx,
     Prorate Total×tp/Subtotal), akun item-discount cuma divalidasi, tidak
     pernah dipakai kaki."""
     g = float(h.get("grand_total") or 0)
-    vat = float(h.get("total_vat") or 0)
+    # PPN hanya jadi kaki jurnal kalau ditagihkan (include_ppn=1) — selaras
+    # grand_total di _recalc_totals; tanpa ini base = g - vat akan mengurangi
+    # pendapatan padahal PPN-nya tidak pernah masuk total invoice.
+    vat = float(h.get("total_vat") or 0) if int(h.get("include_ppn") or 0) == 1 else 0.0
     cost = float(h.get("total_cost") or 0)
     tt = int(h.get("transaction_type") or 0)
     legs: list[tuple[str, str, float, str]] = []
@@ -1016,8 +1068,10 @@ async def _recalc_totals(session, spec: DocSpec, row_id: str, kantor: str, caban
     in the ASP.NET pages — the SPs never computed these):
       subtotal    = Σ detail.total_price + Σ other_fees.price
       total_vat   = Σ detail.total_vat
-      grand_total = subtotal − header discount + total_vat
-                    (vat NOT added when include_ppn=1: price already tax-inclusive)
+      grand_total = subtotal − header discount + total_vat WHEN include_ppn=1
+                    (include_ppn = "PPN ditagihkan ke customer": dicentang →
+                    PPN naik ke grand total; tidak → PPN tidak ditagihkan,
+                    total_vat baris/header tetap tampil sebagai informasi)
                     clamped >= 0 exactly like the legacy
       total_cost  = Σ detail.item_cost
     Runs after EVERY detail/other-fee mutation and after a header PUT, so money
@@ -1077,8 +1131,11 @@ async def _recalc_totals(session, spec: DocSpec, row_id: str, kantor: str, caban
         disc = float(hm.discount_percent) * subtotal / 100.0
     elif "discount_decimal" in tbl.c and hm.get("discount_decimal"):
         disc = float(hm.discount_decimal)
-    tax_inclusive = "include_ppn" in tbl.c and int(hm.get("include_ppn") or 0) == 1
-    grand = max(round(subtotal - disc + (0.0 if tax_inclusive else vat), 2), 0.0)
+    # include_ppn = PPN ditagihkan ke customer (keputusan user 2026-12-19;
+    # sebelumnya kebalik: include=1 dianggap harga sudah tax-inclusive).
+    # app.scripts.fix_include_ppn memigrasi dokumen lama ke semantik ini.
+    ppn_charged = "include_ppn" in tbl.c and int(hm.get("include_ppn") or 0) == 1
+    grand = max(round(subtotal - disc + (vat if ppn_charged else 0.0), 2), 0.0)
 
     vals: dict = {}
     if "subtotal" in tbl.c:
@@ -1091,6 +1148,33 @@ async def _recalc_totals(session, spec: DocSpec, row_id: str, kantor: str, caban
         vals["total_cost"] = round(cost, 2)
     if vals:
         await session.execute(update(tbl).where(*where_on(tbl)).values(**vals))
+
+
+async def _invoice_line_cost(session, spec: DocSpec, kantor: str, cabang: str,
+                             item_id, qty) -> float | None:
+    """HPP baris sales invoice default = qty × item.current_price (harga
+    rata-rata berjalan dari engine stok) — keputusan user 2026-12-19. Baris
+    yang disalin dari DO tidak membawa cost (DO tidak menyimpannya), jadi
+    tanpa default ini total_cost=0 dan kaki HPP 5101/Persediaan 1104 hilang
+    saat otorisasi. Nilai manual user tetap menang (helper cuma dipanggil
+    saat item_cost kosong)."""
+    if spec.invoice_type != 1 or not item_id:
+        return None
+    dt = await get_table(spec.details_table)
+    if "item_cost" not in dt.c:
+        return None
+    try:
+        q = float(qty or 0)
+    except (TypeError, ValueError):
+        return None
+    if q <= 0:
+        return None
+    it = await get_table("item")
+    price = await session.scalar(select(it.c.current_price).where(
+        it.c.id_kantor == kantor, it.c.id_item == str(item_id).strip()))
+    if price is None:
+        return None
+    return round(float(price) * q, 2)
 
 
 def check_required(spec: DocSpec, values: dict) -> None:

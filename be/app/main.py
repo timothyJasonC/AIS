@@ -77,6 +77,15 @@ async def module_access_guard(request: Request, call_next):
         levels = await load_levels(session, payload.get("sub", ""))
     if access_can(levels, module, need):
         return await call_next(request)
+    # Setup masters are the reference data behind pickers on EVERY module's
+    # forms (warehouse/unit/department on PO/RI/DO lines, GL on other fees,
+    # terms/journals on invoices...). Reading them is implied by membership in
+    # any module — otherwise a purchase-only user opens the Warehouse picker
+    # and sees "Tidak ditemukan" (the 403 was swallowed by SearchSelect).
+    # Managing setup (write/authorize) still needs the setup ladder, and a
+    # user with no remake_access row at all still gets nothing.
+    if module == "setup" and need == 1 and any(v >= 1 for v in levels.values()):
+        return await call_next(request)
     return JSONResponse(
         status_code=403,
         content=envelope(proses=0, message=(

@@ -152,7 +152,7 @@ identifier quoted case-preserved; 566 SP & 21 function TIDAK ada)
 
 ### 6.3 Deployment & CI/CD
 
-- **Dev:** `docker compose up -d --build` — db :5433, be :8000 (hot-reload), fe :3000 (image standalone / `npm run dev`).
+- **Dev:** `docker compose up -d --build` — db :5434, be :8001 (hot-reload), fe :3000 (image standalone / `npm run dev`).
 - **Server 182** (repo.buana.ai GitLab → runner shell): nginx publik → `bemedion.buana.ai` (prod, stack `bemedion`, be 3022/fe 3023) dan `bemedion-staging.buana.ai` (stack `bemedion-staging`, be 3024/fe 3025); port bind 127.0.0.1 saja.
 - **Pipeline** (`.gitlab-ci.yml`): branch `main`→production (env dari File var `ENV_FILE`), branch `staging`→staging (secret dari **Relic/Vault KV v2** via `VAULT_TOKEN`+`VAULT_PATH_STAGING`); `docker compose -f deploy/docker-compose.yml up -d --build --wait` lalu health-check `/api/health`; image prune.
 - **Backup/ops:** `backup/backup_db.sh|restore_db.sh|refresh_db.sh` (restore diuji load bersih).

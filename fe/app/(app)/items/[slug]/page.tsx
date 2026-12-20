@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { RecordDetail } from "@/components/record_detail";
 import { ItemGroupingCard } from "@/components/item_grouping_card";
 import { ItemOpeningCard } from "@/components/item_opening_card";
+import { ItemStockCard } from "@/components/item_stock_card";
 import { idFromSlug } from "@/lib/slug";
 import { ITEM_FORM_FIELDS } from "../fields";
 
@@ -38,7 +39,7 @@ export default function ItemDetailPage() {
             { key: "keterangan_inventory_part_type", label: "Part Type" },
             { key: "keterangan_item_unit", label: "Unit" },
             { key: "keterangan_time_unit", label: "Satuan Waktu" },
-            { key: "warehouse_name", label: "Warehouse" },
+            { key: "warehouse_name", label: "Gudang Default" },
             { key: "nama_department", label: "Department" },
             { key: "default_standard_cost", label: "HPP Standar", align: "right" },
             { key: "delivery_lead_time", label: "Lead Time (hari)" },
@@ -50,6 +51,7 @@ export default function ItemDetailPage() {
       ]}
       footer={
         <>
+          <ItemStockCard idItem={id} />
           <ItemOpeningCard idItem={id} />
           <ItemGroupingCard idItem={id} />
         </>

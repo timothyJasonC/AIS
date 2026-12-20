@@ -30,7 +30,7 @@ export const ITEM_FORM_FIELDS: FieldDef[] = [
   },
   {
     key: "WarehouseID",
-    label: "Warehouse",
+    label: "Gudang Default",
     type: "select",
     optionsFrom: { path: "/setup/warehouses", value: "id_warehouse", label: "warehouse_name" },
     half: true,

@@ -1,4 +1,6 @@
-# AIS
+# BeMediOn — Beyond Accounting. Always On.
+
+Remake dari ERP MEDIAN lama (ASP.NET WebForms + MySQL/MariaDB) menjadi:
 
 - **Frontend**: Next.js 15 (App Router) + Tailwind CSS — `fe/`
 - **Backend**: FastAPI (Python 3.12), seluruh logika bisnis di **service layer
@@ -17,7 +19,7 @@ Semua konfigurasi lewat environment; di Docker sudah diset di
 
 | Variabel | Nilai (compose) | Catatan |
 |---|---|---|
-| `DB_HOST` / `DB_PORT` | `db` / `5432` | dari host: `127.0.0.1:5433` |
+| `DB_HOST` / `DB_PORT` | `db` / `5432` | dari host: `127.0.0.1:5434` |
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `median_app` / `median_app_pw` / `median` | dibuat otomatis oleh image postgres |
 | `JWT_SECRET` | `dev-secret-change-me` | **ganti di produksi** |
 | `JWT_EXPIRE_MINUTES` | 720 | |
@@ -27,16 +29,16 @@ Semua konfigurasi lewat environment; di Docker sudah diset di
 Nama var = field `Settings` di `be/app/core/config.py` (case-insensitive).
 Contoh `.env` untuk jalan di host (tanpa Docker): `be/.env.example`.
 
-## Mulai cepat
+## Menjalankan
 
 ```bash
-cd ais
+cd remake
 docker compose up -d --build
 ```
 
 - FE: http://localhost:3000  (login: `admin` / `admin123`)
-- BE API + Swagger: http://localhost:8000/docs
-- DB: PostgreSQL 17 di `localhost:5433` (`psql -U median_app -d median`)
+- BE API + Swagger: http://localhost:8001/docs
+- DB: PostgreSQL 17 di `localhost:5434` (`psql -U median_app -d median`)
 
 **Skema** termuat otomatis saat volume DB masih kosong
 (`db/pg/schema.sql` di-mount ke `docker-entrypoint-initdb.d`). Kalau skema
@@ -110,7 +112,7 @@ sedang jalan). FE di image = build standalone, jadi perubahan kode FE butuh
 ## Struktur
 
 ```
-ais/
+remake/
 ├── docker-compose.yml        # db (postgres:17.0) + be + fe
 ├── db/
 │   ├── pg/schema.sql         # DDL PG hasil konversi dump legacy

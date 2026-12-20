@@ -348,9 +348,13 @@ async def _apply_movement(session, kantor, cabang, tgl, m: Movement, *,
         bal = _dec0((await session.execute(stmt)).scalar())
         if bal - m.qty < 0:
             name = await _wh_label(session, kantor, cabang, m.warehouse, wh_names)
+            hint = ("" if m.warehouse else
+                    " — baris detail ini tanpa gudang (CENTRE = bucket tanpa gudang); "
+                    "isi Warehouse di baris detail, cek alokasi stok di "
+                    "Inventory > Stok Sekarang")
             raise ApiLogicError(
                 f"stok item '{m.item}' di gudang '{name}' tidak cukup: saldo {bal}, "
-                f"keluar {m.qty}")
+                f"keluar {m.qty}{hint}")
     # per-movement day row first (the per-movement day-row locking matches
     # the legacy order; the day's balances are re-walked once per touched
     # pair at the end)
