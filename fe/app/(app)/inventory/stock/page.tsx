@@ -75,7 +75,7 @@ export default function StockPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">Stok Sekarang</h1>
+          <h1 className="text-xl font-bold">Stock</h1>
           <p className="text-sm text-slate-500">
             Saldo per item per gudang dari ledger mutasi. Klik baris untuk{" "}
             <b>kartu mutasi</b> (saldo awal / masuk / keluar per hari).

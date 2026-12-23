@@ -21,6 +21,11 @@ module — setup masters are the picker reference data for every transaction
 form (warehouse/unit/department/GL...), so a purchase-only user must be able
 to list them. Setup writes/authorize and the per-entity IO guard keep the
 full ladder; the FE setup pages stay cosmetically gated by the setup level.
+
+Exception (2026-12-22): READ on /inventory/stock* is implied by sales OR
+purchase membership — those users need to see item availability and the
+in/out mutation card. The rest of the inventory module (transfers,
+adjustments, orders, groupings) keeps the full ladder.
 """
 from __future__ import annotations
 

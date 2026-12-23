@@ -13,7 +13,9 @@ import { clearSession, getUser } from "@/lib/api";
 import { clearAccess, loadAccess, levelOf, type AccessInfo } from "@/lib/access";
 import { useEffect, useRef, useState } from "react";
 
-type NavItem = { label: string; href: string; icon: any; mod?: string; onlyAdmin?: boolean };
+// mod: satu modul wajib read; mods: cukup read di SALAH SATU modul (mis. Stock
+// juga terlihat oleh user sales/purchase — BE memberi read /inventory/stock*).
+type NavItem = { label: string; href: string; icon: any; mod?: string; mods?: string[]; onlyAdmin?: boolean };
 type NavSection = { label: string; href?: string; icon?: any; mod?: string; items?: NavItem[] };
 
 const NAV: NavSection[] = [
@@ -54,7 +56,7 @@ const NAV: NavSection[] = [
     label: "Inventory",
     icon: Boxes,
     items: [
-      { label: "Stok Sekarang", href: "/inventory/stock", icon: Boxes, mod: "inventory" },
+      { label: "Stock", href: "/inventory/stock", icon: Boxes, mods: ["inventory", "sales", "purchase"] },
       { label: "Item Order", href: "/inventory/orders", icon: PackageSearch, mod: "inventory" },
       { label: "Item Transfer", href: "/inventory/transfers", icon: Network, mod: "inventory" },
       { label: "Item Adjustment", href: "/inventory/adjustments", icon: ClipboardList, mod: "inventory" },
@@ -183,6 +185,7 @@ export function Sidebar({
   // a whole group disappears when nothing inside it survives.
   const allowed = (it: NavItem) => {
     if (it.onlyAdmin) return user?.role === "admin" || access?.role === "admin";
+    if (it.mods) return it.mods.some((m) => levelOf(access, m) >= 1);
     if (it.mod === undefined) return true;
     return levelOf(access, it.mod) >= 1;
   };

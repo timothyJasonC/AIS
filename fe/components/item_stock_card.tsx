@@ -5,7 +5,7 @@
 // hanyalah gudang DEFAULT (baris dokumen yang tidak memilih gudang ikut ini);
 // saldo sesungguhnya hidup per item+gudang di ledger qty_item_by_warehouse.
 // Sumber: GET /inventory/stock?id_item=... (ledger-first, fallback saldo awal)
-// — data yang sama dengan halaman Inventory > Stok Sekarang.
+// — data yang sama dengan halaman Inventory > Stock.
 
 import { useCallback, useEffect, useState } from "react";
 import { Boxes, Loader2 } from "lucide-react";
@@ -88,7 +88,7 @@ export function ItemStockCard({ idItem }: { idItem: string }) {
             Field <b>Gudang Default</b> di form item bukan lokasi eksklusif — saldo per
             gudang dibukukan oleh otorisasi dokumen inventory (Receive Item, Delivery
             Order, Transfer, Adjustment, Return). Kartu mutasi per hari ada di{" "}
-            <b>Inventory &gt; Stok Sekarang</b> (klik baris item+gudang).
+            <b>Inventory &gt; Stock</b> (klik baris item+gudang).
           </p>
         </div>
       )}

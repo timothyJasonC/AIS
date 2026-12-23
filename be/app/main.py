@@ -86,6 +86,15 @@ async def module_access_guard(request: Request, call_next):
     # user with no remake_access row at all still gets nothing.
     if module == "setup" and need == 1 and any(v >= 1 for v in levels.values()):
         return await call_next(request)
+    # Stock READ is implied by sales/purchase membership (2026-12-22): those
+    # users need to see whether items are available / shipped (saldo + kartu
+    # mutasi masuk/keluar). Only the read-only /inventory/stock* endpoints —
+    # transfers, adjustments, groupings etc. keep the full inventory ladder.
+    p = path[len("/api"):]
+    if (module == "inventory" and need == 1
+            and (p == "/inventory/stock" or p.startswith("/inventory/stock/"))
+            and (levels.get("sales", 0) >= 1 or levels.get("purchase", 0) >= 1)):
+        return await call_next(request)
     return JSONResponse(
         status_code=403,
         content=envelope(proses=0, message=(

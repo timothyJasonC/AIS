@@ -2042,7 +2042,7 @@ INSERT INTO public.remake_access VALUES ('purch1', 'masters', 'read');
 INSERT INTO public.remake_access VALUES ('purch1', 'purchase', 'write');
 INSERT INTO public.remake_access VALUES ('purch1', 'reports', 'read');
 INSERT INTO public.remake_access VALUES ('gudang1', 'masters', 'read');
-INSERT INTO public.remake_access VALUES ('gudang1', 'inventory', 'write');
+INSERT INTO public.remake_access VALUES ('gudang1', 'inventory', 'authorize');
 INSERT INTO public.remake_access VALUES ('keu1', 'journal', 'authorize');
 INSERT INTO public.remake_access VALUES ('keu1', 'reports', 'authorize');
 

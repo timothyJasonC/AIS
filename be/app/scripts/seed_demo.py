@@ -33,7 +33,9 @@ KANTOR, CABANG = "02040001", "000001"
 DEMO_USERS = (
     ("sales1", "Sales Operandi", {"masters": "read", "sales": "write", "reports": "read"}),
     ("purch1", "Purchasing Operandi", {"masters": "read", "purchase": "write", "reports": "read"}),
-    ("gudang1", "Gudang Operandi", {"masters": "read", "inventory": "write"}),
+    # inventory authorize (2026-12-22): gudang1 harus bisa otorisasi item
+    # order/transfer/adjustment — tombol Otorisasi butuh level 3.
+    ("gudang1", "Gudang Operandi", {"masters": "read", "inventory": "authorize"}),
     ("keu1", "Keuangan Operandi", {"journal": "authorize", "reports": "authorize"}),
 )
 DEMO_PASSWORD = "Demo1234!"
